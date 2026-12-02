@@ -5,7 +5,9 @@
   "scripts": {
     "pull": "tsx scripts/pull-markets.ts",
     "coverage": "tsx scripts/coverage.ts",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "pull:jupiter": "tsx scripts/pull-jupiter.ts",
+    "coverage:jupiter": "tsx scripts/coverage.ts --source=jupiter"
   },
   "keywords": [],
   "author": "",
