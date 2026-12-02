@@ -11,7 +11,7 @@ import { buildDictionary, CASE_SENSITIVE, US_TAGS, type Entry } from "./dictiona
 
 const normalize = (s: string) =>
   s.normalize("NFD").replace(/\p{M}/gu, "").replace(/[‘’ʼ]/g, "'");
-const tokenize = (s: string) => normalize(s).split(/[^\p{L}\p{N}&]+/u).filter(Boolean);
+export const tokenize = (s: string) => normalize(s).split(/[^\p{L}\p{N}&]+/u).filter(Boolean);
 
 const csMap = new Map<string, Entry>(); // exact-case keys (acronyms etc.)
 const ciMap = new Map<string, Entry>(); // lower-case keys

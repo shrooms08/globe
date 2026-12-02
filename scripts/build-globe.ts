@@ -10,13 +10,15 @@
 
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readFile, stat, writeFile } from "node:fs/promises";
-import { findPlaces, isMultiLegJupiter, jupiterTagInput, mulberry32, readJupiter, sample, tagEvent } from "./coverage.ts";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import { findPlaces, isMultiLegJupiter, jupiterTagInput, mulberry32, readJupiter, sample, tagEvent, tokenize } from "./coverage.ts";
 import { COUNTRY_CENTRES } from "./country-centres.ts";
 
 const EVENTS_FILE = "data/jupiter-events.json";
 const TAGGED_FILE = "data/jupiter-tagged.json";
 const OUT = "data/globe.json";
+const PUBLIC_OUT = "public/globe.json";
 const PROVIDER = "polymarket";
 const TOP_EVENTS = 8;
 const TOP_MARKETS = 3;
@@ -33,11 +35,77 @@ async function sha256(path: string): Promise<string> {
   return h.digest("hex");
 }
 
+// ---------- secondary-country terms ----------
+// A secondary country may come from: a country name, demonym, city, region, named leader, sports club or
+// national team, or an armed/political group tied to one territory (Hamas, Hezbollah, Houthis, Taliban).
+// It may NOT come from an institution, agency, party, central bank, market index, currency, or a league /
+// competition name. This applies to the secondary country only; primary tagging is unchanged.
+
+// Acronyms that are places, clubs/national teams or named leaders (all other short all-caps terms are
+// institutions, agencies, leagues or indices: GOP, SEC, FDA, NBA, EPL, BoJ, AfD, ...).
+const ALLOWED_ACRONYMS = new Set([
+  "US", "U.S.", "USA", "U.S.A.", "UK", "U.K.", "UAE", "EU", "DRC", "DPRK", "NYC", "DC", "D.C.", // places
+  "PSG", "PSV", "USMNT", "USWNT", // clubs and national teams
+  "MBS", "AOC", // named leaders
+]);
+const NOT_SECONDARY_TERMS = new Set([
+  // US institutions, agencies, parties, programmes, events, markets
+  "Fed", "Federal Reserve", "FOMC", "Fed funds", "Federal funds", "Bureau of Labor Statistics", "Nonfarm payrolls",
+  "Jobless claims", "Treasury yield", "U.S. Treasury", "Congress", "Senate", "House of Representatives", "Supreme Court",
+  "White House", "Pentagon", "Democrats", "Democrat", "Democratic Party", "Democratic", "Republicans", "Republican",
+  "Republican Party", "Midterms", "Midterm", "Electoral College", "Medicaid", "Medicare", "Wall Street", "Silicon Valley",
+  "Hollywood", "AAA gas",
+  // competitions (leagues are also caught by LEAGUE_WORDS below)
+  "Super Bowl", "World Series", "Stanley Cup", "March Madness", "College Basketball", "College Football", "Big Ten",
+  // other institutions and parties
+  "Kremlin", "Knesset", "Banxico", "Bundesbank", "Copom", "Vox", "Bundestag", "PBoC",
+  // markets, indices, currencies
+  "Nasdaq", "Dow", "Dow Jones", "Nikkei", "Sensex", "Nifty", "Bovespa", "Ibovespa", "FTSE", "KOSPI",
+  "Yen", "Yuan", "Rupee", "Peso", "Ruble", "Rouble", "Lira", "Sterling", "Euro",
+]);
+const INSTITUTION_WORDS =
+  /\b(Bank|Banque|Banco|Reserve|Federal|Court|Congress|Senate|House|Parliament|Party|Ministry|Treasury|Agency|Commission|Council|Assembly)\b/i;
+const LEAGUE_WORDS = /\b(League|Liga|Ligue|Serie|S[ée]rie|Bundesliga|Premiership|Premier|Championship|Cup|Copa|Coupe|Pokal)\b/i;
+
+function isSecondaryTerm(term: string): boolean {
+  if (ALLOWED_ACRONYMS.has(term)) return true;
+  if (NOT_SECONDARY_TERMS.has(term)) return false;
+  if (/\d/.test(term)) return false; // indices and numbered leagues: S&P 500, CAC 40, 2. Bundesliga, Big 12
+  if (/^[A-Z&.]{2,6}$/.test(term) || /^[A-Z][a-z]?[A-Z]+$/.test(term)) return false; // GOP, SEC, FDA, NBA, BoJ, AfD
+  if (/^(United States|United Kingdom|United Arab Emirates)/.test(term)) return true;
+  if (INSTITUTION_WORDS.test(term) || LEAGUE_WORDS.test(term)) return false;
+  return true;
+}
+
+// Extra terms used for the secondary country only (not added to the shared dictionary, so primary tagging
+// cannot change). They exist to beat the shorter, wrong matches inside them.
+const SECONDARY_EXTRA_TERMS: { term: string; code: string }[] = [
+  { term: "US Sassuolo", code: "IT" }, // Italian club; "US" = Unione Sportiva, not the United States
+  { term: "Racing Club de Lens", code: "FR" }, // French club; not "Racing Club" (AR)
+];
+const EXTRA_TOKENS = SECONDARY_EXTRA_TERMS.map((e) => ({ ...e, toks: tokenize(e.term).map((t) => t.toLowerCase()) }));
+
+type Span = { code: string; term: string; pos: number; len: number };
+
+// All matches in the title, with overlaps resolved so the longest term wins (then the earliest).
+function titleMatches(title: string): Span[] {
+  const spans: Span[] = findPlaces(title).map((h) => ({ ...h, len: tokenize(h.term).length }));
+  const toks = tokenize(title).map((t) => t.toLowerCase());
+  for (const e of EXTRA_TOKENS)
+    for (let i = 0; i + e.toks.length <= toks.length; i++)
+      if (e.toks.every((t, k) => toks[i + k] === t)) spans.push({ code: e.code, term: e.term, pos: i, len: e.toks.length });
+  spans.sort((a, b) => b.len - a.len || a.pos - b.pos);
+  const kept: Span[] = [];
+  for (const s of spans)
+    if (!kept.some((k) => s.pos < k.pos + k.len && k.pos < s.pos + s.len)) kept.push(s);
+  return kept.sort((a, b) => a.pos - b.pos);
+}
+
 // Strongest country in the title other than the primary: most mentions, then earliest mention, then code.
-function secondaryFromTitle(title: string, primary: string): string | null {
+export function secondaryFromTitle(title: string, primary: string): string | null {
   const byCode = new Map<string, { n: number; first: number }>();
-  for (const h of findPlaces(title)) {
-    if (h.code === primary) continue;
+  for (const h of titleMatches(title)) {
+    if (h.code === primary || !isSecondaryTerm(h.term)) continue;
     const r = byCode.get(h.code) ?? { n: 0, first: h.pos };
     r.n++;
     byCode.set(h.code, r);
@@ -163,6 +231,8 @@ async function main() {
     countries: countries.map(({ _volumeRaw, ...c }) => c),
   };
   await writeFile(OUT, JSON.stringify(globe));
+  await mkdir("public", { recursive: true });
+  await writeFile(PUBLIC_OUT, JSON.stringify(globe)); // served to the app at /globe.json
   const size = (await stat(OUT)).size;
 
   const hashesAfter = await Promise.all(CHECK_UNCHANGED.map(sha256));
@@ -197,7 +267,10 @@ async function main() {
   console.log(`\n(recategorised to weather, by original category: ${[...from].map(([k, v]) => `${k}: ${v}`).join(", ")})`);
 }
 
-main().catch((err) => {
-  console.error(err instanceof Error ? err.stack ?? err.message : err);
-  process.exit(1);
-});
+// Run only when executed directly (npm run build:globe), not when imported.
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  main().catch((err) => {
+    console.error(err instanceof Error ? err.stack ?? err.message : err);
+    process.exit(1);
+  });
+}
