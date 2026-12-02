@@ -1,15 +1,17 @@
 "use client";
 
 // The design planet (design/globe-planet.js, home mode) as a client-only React component.
-// Spec: threeSpec / markerSpec in design/Globe Visual Direction.dc.html. Markers come from /globe.json.
+// Spec: threeSpec / markerSpec in design/Globe Visual Direction.dc.html.
+// Props: the /globe.json data (fetched once by the page) and the active category filter (null = All).
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { theme } from "@/theme";
-import { markerCategory, type GlobeFile } from "@/lib/globe-data";
+import { theme, type MarkerCategory } from "@/theme";
+import { markerCategory, toMarkerCategory, type GlobeFile } from "@/lib/globe-data";
 import { buildWorld } from "./world";
-import { makeMarker, makeMaterials, type Marker } from "./markers";
-import { hiddenCodes, markerScaleForZoom } from "./declutter";
+import { labelTop, makeMarker, makeMaterials, setMarkerView, stepMarker, type Marker, type MarkerData, type MarkerView } from "./markers";
+import { layoutMarkers, markerScaleForZoom } from "./declutter";
+import { ANCHOR_OVERRIDES } from "./anchors";
 import HoverLabel from "./HoverLabel";
 
 const D = Math.PI / 180;
@@ -18,13 +20,14 @@ const D = Math.PI / 180;
 // Start over Africa and Europe (the design's desktop Home centres on lat 24, lon -28; its mobile Home on 28, 5).
 const HOME = { lat: 28, lon: 5 };
 const HOME_RADIUS_H = 0.39;
-const MOBILE_BREAKPOINT = 640;
+export const MOBILE_BREAKPOINT = 640;
 const MOBILE_RADIUS_W = 0.45;
 const MOBILE_MARKER_SCALE = 1.15;
 const CENTRE_Y = 0.48;
+const CENTRE_Y_MOBILE = 0.47;
 
 const ZOOM_MIN = 0.75; // zoomed out
-const ZOOM_MAX = 3.2; // zoomed in
+export const ZOOM_MAX = 3.2; // zoomed in; at this zoom markers are nudged instead of hidden
 const TILT_LIMIT = 1.2; // rad, about 69 degrees
 const INERTIA = 0.92; // per frame
 const AUTO_ROTATE = 0.05; // rad/s
@@ -46,10 +49,41 @@ function starSprite() {
   return new THREE.CanvasTexture(c);
 }
 
-export default function Planet() {
+/** Per-country marker data from /globe.json: anchor overrides, All view, and per-category views. */
+function markerDataFrom(data: GlobeFile): MarkerData[] {
+  return data.countries.map((c) => {
+    const byCategory: MarkerData["byCategory"] = {};
+    for (const [cat, v] of Object.entries(c.byCategory)) {
+      const k = toMarkerCategory(cat);
+      const b = byCategory[k] ?? (byCategory[k] = { events: 0, volume24hUsd: 0 });
+      b.events += v.events;
+      b.volume24hUsd += v.volume24hUsd;
+    }
+    const anchor = ANCHOR_OVERRIDES[c.code] ?? { lat: c.lat, lng: c.lng };
+    return {
+      code: c.code,
+      name: c.name,
+      lat: anchor.lat,
+      lng: anchor.lng,
+      all: { category: markerCategory(c), events: c.activeEvents, volume24hUsd: c.volume24hUsd },
+      byCategory,
+    };
+  });
+}
+
+/** The view for one marker under a filter, or null when the country has no events in that category. */
+function viewFor(m: MarkerData, filter: MarkerCategory | null): MarkerView | null {
+  if (!filter) return m.all;
+  const b = m.byCategory[filter];
+  return b && b.events > 0 ? { category: filter, events: b.events, volume24hUsd: b.volume24hUsd } : null;
+}
+
+export default function Planet({ data, filter }: { data: GlobeFile | null; filter: MarkerCategory | null }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
-  const [hovered, setHovered] = useState<Marker | null>(null);
+  const propsRef = useRef({ data, filter });
+  propsRef.current = { data, filter };
+  const [hovered, setHovered] = useState<{ marker: Marker; view: MarkerView } | null>(null);
 
   useEffect(() => {
     const host = hostRef.current!;
@@ -84,8 +118,7 @@ export default function Planet() {
 
     const std = (color: THREE.ColorRepresentation) =>
       new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.85, metalness: 0 });
-    const placeholder = new THREE.IcosahedronGeometry(1, 10);
-    const globe = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(placeholder, std(theme.planet.sea.sea));
+    const globe = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(new THREE.IcosahedronGeometry(1, 10), std(theme.planet.sea.sea));
     spin.add(globe);
 
     const atmosphere = new THREE.Mesh(
@@ -124,7 +157,7 @@ export default function Planet() {
       faceCount = world.faceCount;
       globe.geometry.dispose();
       globe.geometry = world.geometry;
-      (globe.material as THREE.Material).dispose();
+      globe.material.dispose();
       globe.material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, metalness: 0 });
     }, 0);
 
@@ -152,29 +185,28 @@ export default function Planet() {
     // ---------- markers ----------
     const mats = makeMaterials();
     let markers: Marker[] = [];
-    let hiddenAtHome: string[] = [];
-    let hidden = new Set<string>();
-    let lastDeclutterScale = -1;
-    fetch("/globe.json")
-      .then((res) => {
-        if (!res.ok) throw new Error(`GET /globe.json failed: HTTP ${res.status}`);
-        return res.json() as Promise<GlobeFile>;
-      })
-      .then((data) => {
-        if (!alive) return;
-        const maxVol = Math.max(...data.countries.map((c) => c.volume24hUsd));
-        markers = data.countries.map((c) =>
-          makeMarker(
-            { code: c.code, name: c.name, lat: c.lat, lng: c.lng, volume24hUsd: c.volume24hUsd, activeEvents: c.activeEvents, category: markerCategory(c) },
-            maxVol,
-            mats,
-          ),
-        );
-        for (const m of markers) spin.add(m.root);
-        hiddenAtHome = [...hiddenCodes(markers, markerScaleForZoom(1))].sort();
-        lastDeclutterScale = -1; // force a declutter pass
-      })
-      .catch((err) => console.error(err));
+    let builtFrom: GlobeFile | null = null;
+    let appliedFilter: MarkerCategory | null | undefined = undefined;
+    let layoutKey = "";
+    let lastLayout = { hidden: new Set<string>(), nudged: new Map<string, THREE.Vector3>() };
+
+    const buildMarkers = (d: GlobeFile) => {
+      for (const m of markers) { spin.remove(m.root); spin.remove(m.leader); }
+      const md = markerDataFrom(d);
+      const maxAll = Math.max(...md.map((m) => m.all.volume24hUsd));
+      markers = md.map((m) => makeMarker(m, maxAll, mats));
+      for (const m of markers) { spin.add(m.root); spin.add(m.leader); }
+      builtFrom = d;
+      appliedFilter = undefined;
+    };
+    const applyFilter = (f: MarkerCategory | null) => {
+      const views = markers.map((m) => viewFor(m, f));
+      const maxVol = Math.max(0, ...views.map((v) => (v ? v.volume24hUsd : 0)));
+      markers.forEach((m, i) => setMarkerView(m, views[i], maxVol));
+      appliedFilter = f;
+      layoutKey = ""; // re-run declutter on the visible markers
+      if (hoveredM) setHovered(hoveredM.inFilter ? { marker: hoveredM, view: { ...hoveredM.view } } : null);
+    };
 
     // ---------- size and zoom ----------
     let W = 1;
@@ -187,10 +219,10 @@ export default function Planet() {
     const placeCamera = () => {
       camera.aspect = W / H;
       const t = (radiusPx() * Math.tan(15 * D)) / (H / 2);
-      const d = 1 / Math.sin(Math.atan(t));
-      camera.position.set(0, 0, d);
+      const dist = 1 / Math.sin(Math.atan(t));
+      camera.position.set(0, 0, dist);
       camera.lookAt(0, 0, 0);
-      camera.setViewOffset(W, H, 0, H / 2 - CENTRE_Y * H, W, H);
+      camera.setViewOffset(W, H, 0, H / 2 - (mobile ? CENTRE_Y_MOBILE : CENTRE_Y) * H, W, H);
       camera.updateProjectionMatrix();
       const hh = 30 * Math.tan(15 * D);
       camera.children.forEach((o) => o.userData.stars && o.scale.set((hh * W) / H, hh, 1));
@@ -199,7 +231,9 @@ export default function Planet() {
       W = host.clientWidth;
       H = host.clientHeight;
       if (!W || !H) return;
+      const wasMobile = mobile;
       mobile = W < MOBILE_BREAKPOINT;
+      if (wasMobile !== mobile) layoutKey = "";
       renderer.setSize(W, H, false);
       placeCamera();
     };
@@ -232,17 +266,14 @@ export default function Planet() {
     const setHover = (m: Marker | null) => {
       if (m === hoveredM) return;
       hoveredM = m;
-      setHovered(m);
+      setHovered(m ? { marker: m, view: { ...m.view } } : null);
       host.style.cursor = drag ? "grabbing" : m ? "pointer" : "grab";
     };
     const pick = (e: PointerEvent): Marker | null => {
       const rect = cv.getBoundingClientRect();
       ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
-      const hits = ray.intersectObjects(
-        markers.filter((m) => m.visible && m.show > 0.5).map((m) => m.hit),
-        false,
-      );
+      const hits = ray.intersectObjects(markers.filter((m) => m.show > 0.5).map((m) => m.hit), false);
       for (const h of hits) {
         const m = h.object.userData.marker as Marker;
         if (facing(m) > FACING_MIN) return m;
@@ -317,12 +348,19 @@ export default function Planet() {
     let last = performance.now();
     let t = 0;
     let firstFullFrameMs = 0;
+    const atMaxZoom = () => zoom >= ZOOM_MAX - 0.01;
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       if (!pageVisible || !W) return;
       t += dt;
+
+      // Props: data and filter.
+      const { data: d, filter: f } = propsRef.current;
+      if (d && d !== builtFrom) buildMarkers(d);
+      if (markers.length && f !== appliedFilter) applyFilter(f);
+      if (hoveredM && !hoveredM.inFilter) setHover(null);
 
       if (!drag && !pinch) {
         vx *= INERTIA;
@@ -333,22 +371,34 @@ export default function Planet() {
       }
       if (Math.abs(zoomTarget - zoom) > 1e-4) {
         zoom += (zoomTarget - zoom) * 0.18;
+        if (Math.abs(zoomTarget - zoom) <= 1e-4) zoom = zoomTarget;
         placeCamera();
       }
 
-      // Declutter whenever the marker scale changes (zoom), then ease markers in and out.
+      // Declutter on the markers in the current filter: hide below maximum zoom, nudge at maximum zoom.
       const baseScale = mobile ? MOBILE_MARKER_SCALE : 1;
       const ms = markerScaleForZoom(zoom);
-      if (Math.abs(ms - lastDeclutterScale) > 0.002 && markers.length) {
-        hidden = hiddenCodes(markers, ms * baseScale);
-        lastDeclutterScale = ms;
+      const key = `${ms.toFixed(3)}|${baseScale}|${atMaxZoom()}`;
+      if (markers.length && key !== layoutKey) {
+        const items = markers.filter((m) => m.inFilter).map((m) => ({ code: m.code, volume: m.view.volume24hUsd, normal: m.trueNormal }));
+        lastLayout = layoutMarkers(items, ms * baseScale, atMaxZoom());
+        for (const m of markers) {
+          m.declutterVisible = !lastLayout.hidden.has(m.code);
+          m.targetNormal.copy(lastLayout.nudged.get(m.code) ?? m.trueNormal);
+        }
+        layoutKey = key;
       }
       markers.forEach((m, i) => {
-        m.visible = !hidden.has(m.code);
-        m.show += ((m.visible ? 1 : 0) - m.show) * 0.15;
+        let front = true;
+        if (m.leader.visible || m.normal.distanceToSquared(m.trueNormal) > 1e-10) {
+          // Leader lines draw over the terrain, so only show them while the true position faces the camera.
+          tmp.copy(m.trueNormal);
+          spin.localToWorld(tmp);
+          tmp2.copy(camera.position).sub(tmp).normalize();
+          front = tmp.normalize().dot(tmp2) > FACING_MIN;
+        }
+        stepMarker(m, dt, mats, t, i, front);
         m.root.visible = m.show > 0.01;
-        m.icon.rotation.y = t * 0.8 + i * 1.3; // spin 0.8 rad/s
-        m.icon.position.y = m.iconY + Math.sin(t * 2 + i) * 0.004; // bob +-0.004 at 2 rad/s
         const k = m === hoveredM ? 1.18 : 1;
         m.k += (k - m.k) * 0.2;
         m.inner.scale.setScalar(ms * baseScale * m.show);
@@ -356,7 +406,7 @@ export default function Planet() {
       });
 
       if (hoveredM && hoveredM.show > 0.5 && facing(hoveredM) > FACING_MIN) {
-        tmp.set(0, hoveredM.top, 0);
+        tmp.set(0, labelTop(hoveredM), 0);
         hoveredM.inner.localToWorld(tmp);
         tmp.project(camera);
         const x = ((tmp.x + 1) / 2) * W;
@@ -373,29 +423,42 @@ export default function Planet() {
     // Development-only hooks for automated checks. Not set in production.
     if (process.env.NODE_ENV !== "production") {
       (window as any).__planet = {
-        stats: () => ({ buildMs, faceCount, firstFullFrameMs, markers: markers.length, hiddenAtHome, hiddenNow: [...hidden].sort(), zoom }),
-        markers: () => markers.map((m) => ({ code: m.code, lat: m.lat, lng: m.lng, category: m.category, height: m.height, visible: m.visible })),
+        stats: () => ({
+          buildMs, faceCount, firstFullFrameMs, zoom, atMaxZoom: atMaxZoom(), filter: appliedFilter,
+          markers: markers.length,
+          inFilter: markers.filter((m) => m.inFilter).length,
+          visible: markers.filter((m) => m.inFilter && m.declutterVisible).length,
+          hidden: [...lastLayout.hidden].sort(),
+          nudged: [...lastLayout.nudged.keys()].sort(),
+        }),
+        markers: () =>
+          markers.map((m) => ({
+            code: m.code, lat: m.lat, lng: m.lng, category: m.view.category, events: m.view.events, volume: m.view.volume24hUsd,
+            height: m.height, targetHeight: m.targetHeight, inFilter: m.inFilter, visible: m.inFilter && m.declutterVisible, show: m.show,
+            nudgeKm: Math.round(m.targetNormal.distanceTo(m.trueNormal) * 6371),
+          })),
         setView: (lat: number, lon: number, z = 1) => {
           tilt.rotation.x = lat * D;
           spin.rotation.y = -Math.PI / 2 - lon * D;
-          zoom = zoomTarget = z;
+          zoom = zoomTarget = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
           vx = vy = 0;
           lastAct = performance.now() + 60_000; // hold still for a minute
           placeCamera();
         },
-        // Screen position of a marker's anchor and the lat/lng it currently points at.
         locate: (code: string) => {
           const m = markers.find((x) => x.code === code);
           if (!m) return null;
           m.root.getWorldPosition(tmp);
           const world = tmp.clone();
           const local = spin.worldToLocal(world.clone()).normalize();
-          const lat = Math.asin(local.y) / D;
-          const lng = Math.atan2(-local.z, local.x) / D;
           const s = world.clone().project(camera);
-          return { code, lat, lng, screen: [((s.x + 1) / 2) * W, ((1 - s.y) / 2) * H], facing: facing(m), visible: m.visible };
+          return {
+            code, lat: Math.asin(local.y) / D, lng: Math.atan2(-local.z, local.x) / D,
+            screen: [((s.x + 1) / 2) * W, ((1 - s.y) / 2) * H], facing: facing(m), visible: m.inFilter && m.declutterVisible,
+          };
         },
         resume: () => { lastAct = -1e9; },
+        zoomMax: ZOOM_MAX,
       };
     }
 
@@ -418,6 +481,7 @@ export default function Planet() {
         if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
         else mat?.dispose();
       });
+      for (const m of markers) for (const ic of Object.values(m.icons)) ic?.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       sprite.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
@@ -433,7 +497,7 @@ export default function Planet() {
         className="pointer-events-none absolute left-0 top-0 z-[2] opacity-0"
         style={{ transition: "opacity .15s", willChange: "transform" }}
       >
-        {hovered && <HoverLabel marker={hovered} />}
+        {hovered && <HoverLabel name={hovered.marker.name} view={hovered.view} />}
       </div>
     </div>
   );

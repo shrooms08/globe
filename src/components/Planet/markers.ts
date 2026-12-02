@@ -1,6 +1,10 @@
 // Country markers, ported from design/globe-planet.js (makeMats / makeIcon / makeMarker) per markerSpec:
 // pad (two stacked hex prisms), tapered hex column, cream icon with one category-coloured detail,
 // invisible hit cylinder. The "other" category (tech, crypto, mentions) gets a small hex gem.
+//
+// Markers are animatable so category filters can change them smoothly: the column and hit target are
+// unit-height meshes scaled in Y, colours live on per-marker materials and are blended, the icon swaps
+// with a quick shrink/grow, and the anchor can slide (nudge at maximum zoom).
 
 import * as THREE from "three";
 import { theme, type MarkerCategory } from "@/theme";
@@ -8,6 +12,9 @@ import { theme, type MarkerCategory } from "@/theme";
 export const PAD_OUTER_RADIUS = 0.038; // bottom radius of the outer pad prism
 export const ANCHOR_RADIUS = 1.012;
 const D = Math.PI / 180;
+const PAD_DARKEN = -0.18; // outer pad: category colour at -18% lightness
+const EASE_TAU = 0.075; // s; about 95% of a change within ~225 ms, settled by ~300 ms
+const ICON_SWAP_S = 0.15; // shrink, then grow, each half of the swap
 
 /** Column height: 0.04 + 0.20 * sqrt(volume / largest volume). */
 export const columnHeight = (volume: number, maxVolume: number) => 0.04 + 0.2 * Math.sqrt(maxVolume > 0 ? volume / maxVolume : 0);
@@ -18,29 +25,31 @@ export const ll2v = (lat: number, lon: number, r = 1) =>
 
 const std = (color: THREE.ColorRepresentation) =>
   new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.85, metalness: 0 });
+const darkOf = (cat: MarkerCategory) => new THREE.Color(theme.category[cat]).offsetHSL(0, 0, PAD_DARKEN);
 
 export type Materials = {
   icon: THREE.MeshStandardMaterial;
-  cat: Record<MarkerCategory, THREE.MeshStandardMaterial>;
-  dark: Record<MarkerCategory, THREE.MeshStandardMaterial>;
+  accent: Record<MarkerCategory, THREE.MeshStandardMaterial>; // icon details
   hit: THREE.MeshBasicMaterial;
+  leader: THREE.LineBasicMaterial;
 };
 
 export function makeMaterials(): Materials {
-  const cat = {} as Materials["cat"];
-  const dark = {} as Materials["dark"];
-  for (const k of Object.keys(theme.category) as MarkerCategory[]) {
-    cat[k] = std(theme.category[k]);
-    dark[k] = std(new THREE.Color(theme.category[k]).offsetHSL(0, 0, -0.18)); // pad: category colour at -18% lightness
-  }
-  const hit = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
-  return { icon: std(theme.planet.markerIcon), cat, dark, hit };
+  const accent = {} as Materials["accent"];
+  for (const k of Object.keys(theme.category) as MarkerCategory[]) accent[k] = std(theme.category[k]);
+  return {
+    icon: std(theme.planet.markerIcon),
+    accent,
+    hit: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }),
+    // Drawn on top of the terrain (land is raised up to ~1.058), and hidden when facing away (see stepMarker).
+    leader: new THREE.LineBasicMaterial({ color: theme.planet.leaderLine, transparent: true, opacity: 0.85, depthTest: false }),
+  };
 }
 
 function makeIcon(cat: MarkerCategory, mats: Materials): THREE.Group {
   const g = new THREE.Group();
   const cream = mats.icon;
-  const acc = mats.cat[cat];
+  const acc = mats.accent[cat];
   const M = (geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0) => {
     const o = new THREE.Mesh(geo, mat);
     o.position.set(x, y, z);
@@ -88,60 +97,165 @@ function makeIcon(cat: MarkerCategory, mats: Materials): THREE.Group {
   return g;
 }
 
+/** Per-country numbers for one view (All, or one category). */
+export type MarkerView = { category: MarkerCategory; events: number; volume24hUsd: number };
+
 export type MarkerData = {
   code: string;
   name: string;
-  lat: number;
+  lat: number; // anchor (after overrides)
   lng: number;
-  volume24hUsd: number;
-  activeEvents: number;
-  category: MarkerCategory;
+  all: MarkerView; // the All view: largest category, all events and volume
+  byCategory: Partial<Record<MarkerCategory, { events: number; volume24hUsd: number }>>;
 };
 
 export type Marker = MarkerData & {
-  root: THREE.Group; // positioned at the anchor, +Y along the surface normal
-  inner: THREE.Group; // scaled (declutter/zoom), and per-marker hover scale on root
-  icon: THREE.Group;
-  iconY: number;
+  root: THREE.Group; // positioned at the (possibly nudged) anchor, +Y along the surface normal
+  inner: THREE.Group; // marker scale (zoom, mobile) x show
+  column: THREE.Mesh;
   hit: THREE.Mesh;
-  top: number; // local height of the label anchor above the pad
-  height: number; // column height
-  normal: THREE.Vector3; // unit anchor direction in planet space
-  k: number; // current hover scale
-  show: number; // current visibility (0..1, eased)
-  visible: boolean; // declutter decision
+  iconHolder: THREE.Group;
+  icons: Partial<Record<MarkerCategory, THREE.Group>>;
+  iconCat: MarkerCategory;
+  iconScale: number;
+  mats: { padOuter: THREE.MeshStandardMaterial; padInner: THREE.MeshStandardMaterial; column: THREE.MeshStandardMaterial };
+  leader: THREE.Line; // shown only while nudged
+  trueNormal: THREE.Vector3; // unit direction of the true anchor
+  normal: THREE.Vector3; // current (eased) anchor direction
+  targetNormal: THREE.Vector3; // where the nudge rule wants it
+  // current view (what the label shows and declutter uses)
+  view: MarkerView;
+  inFilter: boolean;
+  declutterVisible: boolean;
+  // animated values
+  height: number;
+  targetHeight: number;
+  show: number; // 0..1
+  k: number; // hover scale
 };
+
+const UP = new THREE.Vector3(0, 1, 0);
 
 export function makeMarker(d: MarkerData, maxVolume: number, mats: Materials): Marker {
   const root = new THREE.Group();
   const inner = new THREE.Group();
   root.add(inner);
-  const hgt = columnHeight(d.volume24hUsd, maxVolume);
-  const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.034, PAD_OUTER_RADIUS, 0.014, 6), mats.dark[d.category]);
+  const cat = d.all.category;
+  const padOuter = std(darkOf(cat));
+  const padInner = std(theme.category[cat]);
+  const columnMat = std(theme.category[cat]);
+
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.034, PAD_OUTER_RADIUS, 0.014, 6), padOuter);
   pad.position.y = 0.002;
   inner.add(pad);
-  const pad2 = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.018, 6), mats.cat[d.category]);
+  const pad2 = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.018, 6), padInner);
   pad2.position.y = 0.004;
   inner.add(pad2);
-  const colG = new THREE.CylinderGeometry(0.01, 0.014, hgt, 6);
-  colG.translate(0, hgt / 2 + 0.008, 0);
-  inner.add(new THREE.Mesh(colG, mats.cat[d.category]));
-  const icon = makeIcon(d.category, mats);
-  const iconY = hgt + 0.008 + 0.03;
-  icon.position.y = iconY;
-  inner.add(icon);
-  const hitG = new THREE.CylinderGeometry(0.06, 0.06, hgt + 0.09, 8);
-  hitG.translate(0, (hgt + 0.09) / 2, 0);
-  const hit = new THREE.Mesh(hitG, mats.hit);
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.014, 1, 6).translate(0, 0.5, 0), columnMat);
+  column.position.y = 0.008;
+  inner.add(column);
+  const iconHolder = new THREE.Group();
+  inner.add(iconHolder);
+  const icon = makeIcon(cat, mats);
+  iconHolder.add(icon);
+  const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1, 8).translate(0, 0.5, 0), mats.hit);
   inner.add(hit);
 
-  const normal = ll2v(d.lat, d.lng).normalize();
-  root.position.copy(normal).multiplyScalar(ANCHOR_RADIUS);
-  root.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
+  const trueNormal = ll2v(d.lat, d.lng).normalize();
+  const leaderGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+  const leader = new THREE.Line(leaderGeo, mats.leader);
+  leader.visible = false;
+  leader.frustumCulled = false;
+  leader.renderOrder = 10;
 
+  const height = columnHeight(d.all.volume24hUsd, maxVolume);
   const m: Marker = {
-    ...d, root, inner, icon, iconY, hit, top: hgt + 0.008 + 0.068, height: hgt, normal, k: 1, show: 1, visible: true,
+    ...d,
+    root, inner, column, hit, iconHolder,
+    icons: { [cat]: icon }, iconCat: cat, iconScale: 1,
+    mats: { padOuter, padInner, column: columnMat },
+    leader,
+    trueNormal,
+    normal: trueNormal.clone(),
+    targetNormal: trueNormal.clone(),
+    view: { ...d.all },
+    inFilter: true,
+    declutterVisible: true,
+    height,
+    targetHeight: height,
+    show: 1,
+    k: 1,
   };
   hit.userData.marker = m;
+  applyGeometry(m);
   return m;
+}
+
+/** Top of the label anchor above the pad, in marker space. */
+export const labelTop = (m: Marker) => m.height + 0.008 + 0.068;
+
+function applyGeometry(m: Marker) {
+  m.column.scale.y = m.height;
+  m.hit.scale.y = m.height + 0.09;
+  m.root.position.copy(m.normal).multiplyScalar(ANCHOR_RADIUS);
+  m.root.quaternion.setFromUnitVectors(UP, m.normal);
+}
+
+/** Point a marker at a new view (All or a category). Animated by stepMarker. */
+export function setMarkerView(m: Marker, view: MarkerView | null, maxVolume: number) {
+  m.inFilter = view !== null && view.events > 0;
+  if (!view || !m.inFilter) return; // keep the last look while it fades out
+  m.view = view;
+  m.targetHeight = columnHeight(view.volume24hUsd, maxVolume);
+}
+
+const CAT_COLOR = {} as Record<MarkerCategory, { main: THREE.Color; dark: THREE.Color }>;
+for (const k of Object.keys(theme.category) as MarkerCategory[]) CAT_COLOR[k] = { main: new THREE.Color(theme.category[k]), dark: darkOf(k) };
+
+const LEADER_RADIUS = 1.03; // just above typical land (1.014–1.026)
+
+/**
+ * Advance a marker's animation by dt seconds (frame-rate independent easing).
+ * frontFacing: whether the marker's true position faces the camera (leader lines draw over the terrain,
+ * so they must be hidden on the far side).
+ */
+export function stepMarker(m: Marker, dt: number, mats: Materials, t: number, index: number, frontFacing = true): void {
+  const a = 1 - Math.exp(-dt / EASE_TAU);
+  const visible = m.inFilter && m.declutterVisible;
+  m.show += ((visible ? 1 : 0) - m.show) * a;
+  m.height += (m.targetHeight - m.height) * a;
+
+  // Colour blend toward the view's category.
+  const target = CAT_COLOR[m.view.category];
+  m.mats.padInner.color.lerp(target.main, a);
+  m.mats.column.color.lerp(target.main, a);
+  m.mats.padOuter.color.lerp(target.dark, a);
+
+  // Icon swap: shrink the old icon, swap, grow the new one.
+  if (m.iconCat !== m.view.category) {
+    m.iconScale -= dt / ICON_SWAP_S;
+    if (m.iconScale <= 0) {
+      m.iconScale = 0;
+      m.iconHolder.remove(m.icons[m.iconCat]!);
+      const next = m.icons[m.view.category] ?? (m.icons[m.view.category] = makeIcon(m.view.category, mats));
+      m.iconHolder.add(next);
+      m.iconCat = m.view.category;
+    }
+  } else if (m.iconScale < 1) m.iconScale = Math.min(1, m.iconScale + dt / ICON_SWAP_S);
+  m.iconHolder.scale.setScalar(Math.max(0.001, m.iconScale));
+  m.iconHolder.rotation.y = t * 0.8 + index * 1.3; // spin 0.8 rad/s
+  m.iconHolder.position.y = m.height + 0.008 + 0.03 + Math.sin(t * 2 + index) * 0.004; // bob +-0.004 at 2 rad/s
+
+  // Anchor slide (nudge) and leader line from the pad to the true position.
+  m.normal.lerp(m.targetNormal, a).normalize();
+  applyGeometry(m);
+  const offset = m.normal.distanceTo(m.trueNormal);
+  m.leader.visible = m.show > 0.01 && offset > 1e-4 && frontFacing;
+  if (m.leader.visible) {
+    const p = m.leader.geometry.attributes.position as THREE.BufferAttribute;
+    const r = LEADER_RADIUS;
+    p.setXYZ(0, m.trueNormal.x * r, m.trueNormal.y * r, m.trueNormal.z * r);
+    p.setXYZ(1, m.normal.x * r, m.normal.y * r, m.normal.z * r);
+    p.needsUpdate = true;
+  }
 }

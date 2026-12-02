@@ -30,6 +30,7 @@ export const theme = {
       ambient: "#A9B8FF",
     },
     markerIcon: "#FFF4E0", // all icon objects
+    leaderLine: "#FFF4E0", // thin line from a nudged marker's pad to its true position (max zoom only)
   },
   // Marker categories. "other" groups tech, crypto and mentions.
   category: {
@@ -68,6 +69,8 @@ export const theme = {
     buyNoEdge: "#A92E33",
     buyNoOutline: "#C2343A",
     live: "#3BE38A", // counter dot
+    liveRing: "#1D4F57", // ring around the live dot (01 Home counter)
+    counterSeparator: "#4A5BA8", // small dots between counter items (01 Home counter)
   },
 } as const;
 

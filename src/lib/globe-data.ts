@@ -23,7 +23,13 @@ export type GlobeCountry = {
 export type GlobeFile = {
   generatedAt: string;
   source: string;
-  totals: { activeEvents: number; countries: number; volume24hUsd: number };
+  totals: {
+    activeEvents: number;
+    countries: number;
+    volume24hUsd: number;
+    /** Data categories, each event counted once. */
+    byCategory: Record<string, { events: number; volume24hUsd: number }>;
+  };
   categories: string[];
   countries: GlobeCountry[];
 };
@@ -67,6 +73,30 @@ export const CATEGORY_NAME: Record<MarkerCategory, string> = {
   esports: "Esports",
   other: "Other",
 };
+
+export type Totals = { events: number; volume24hUsd: number; countries: number };
+
+/** Counter totals for All (null) or one marker category. Events and volume count each event once. */
+export function totalsFor(data: GlobeFile, category: MarkerCategory | null): Totals {
+  if (!category) return { events: data.totals.activeEvents, volume24hUsd: data.totals.volume24hUsd, countries: data.totals.countries };
+  let events = 0;
+  let volume24hUsd = 0;
+  for (const [cat, v] of Object.entries(data.totals.byCategory))
+    if (toMarkerCategory(cat) === category) { events += v.events; volume24hUsd += v.volume24hUsd; }
+  const countries = data.countries.filter((c) =>
+    Object.entries(c.byCategory).some(([cat, v]) => toMarkerCategory(cat) === category && v.events > 0),
+  ).length;
+  return { events, volume24hUsd, countries };
+}
+
+/** Counter format: $24.7M, $480K, $812. */
+export function formatCompactUsd(usd: number): string {
+  if (usd >= 1e6) return `$${(usd / 1e6).toFixed(1)}M`;
+  if (usd >= 1e3) return `$${Math.round(usd / 1e3)}K`;
+  return `$${Math.round(usd)}`;
+}
+
+export const formatCount = (n: number) => n.toLocaleString("en-US");
 
 /** Design format: $10.6M, $2.06M, $5.0M, $480K, $812. */
 export function formatVolume(usd: number): string {

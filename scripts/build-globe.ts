@@ -223,10 +223,21 @@ async function main() {
   countries.sort((a, b) => b._volumeRaw - a._volumeRaw || a.code.localeCompare(b.code));
 
   const totalVolume = selected.reduce((n, e) => n + e.volume24hUsd, 0);
+  // Per-category totals with each event counted once (per-country byCategory counts two-country events twice).
+  const byCategoryRaw = new Map<string, { events: number; volume24hUsd: number }>();
+  for (const e of selected) {
+    const b = byCategoryRaw.get(e.category) ?? { events: 0, volume24hUsd: 0 };
+    b.events++;
+    b.volume24hUsd += e.volume24hUsd;
+    byCategoryRaw.set(e.category, b);
+  }
+  const totalsByCategory = Object.fromEntries(
+    [...byCategoryRaw].sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => [k, { events: v.events, volume24hUsd: round2(v.volume24hUsd) }]),
+  );
   const globe = {
     generatedAt: new Date().toISOString(),
     source: "jupiter-polymarket",
-    totals: { activeEvents: selected.length, countries: countries.length, volume24hUsd: round2(totalVolume) },
+    totals: { activeEvents: selected.length, countries: countries.length, volume24hUsd: round2(totalVolume), byCategory: totalsByCategory },
     categories: [...new Set(selected.map((e) => e.category))].sort(),
     countries: countries.map(({ _volumeRaw, ...c }) => c),
   };

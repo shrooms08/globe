@@ -1,0 +1,134 @@
+"use client";
+
+// Category chips (01 Home / 01m Home mobile, bottom): All, Politics, Sports, Weather, Economics, Culture, More.
+// "More" opens Esports and Other. Each chip shows its event count. Selecting a chip filters the planet.
+import { useEffect, useRef, useState } from "react";
+import { theme, type MarkerCategory } from "@/theme";
+import { CATEGORY_NAME, formatCount } from "@/lib/globe-data";
+import { CATEGORY_ICON, MORE_ICON } from "./icons";
+
+const FIGTREE = "var(--font-figtree), sans-serif";
+const MAIN: MarkerCategory[] = ["politics", "sports", "weather", "economics", "culture"];
+const MORE: MarkerCategory[] = ["esports", "other"];
+
+type ChipProps = {
+  label: string;
+  count?: string;
+  icon?: { path: string; color: string };
+  selected: boolean;
+  onClick: () => void;
+  ariaExpanded?: boolean;
+  testId: string;
+};
+
+function Chip({ label, count, icon, selected, onClick, ariaExpanded, testId }: ChipProps) {
+  const s = theme.surface;
+  const colors = selected
+    ? { bg: s.primary, fg: theme.text.ink, border: s.primary, edge: s.primaryEdge, count: theme.text.inkQuiet }
+    : { bg: s.chip, fg: theme.text.onDark, border: s.chipBorder, edge: s.navyButtonEdge, count: theme.text.onDarkQuiet };
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-pressed={selected}
+      aria-expanded={ariaExpanded}
+      onClick={onClick}
+      className="flex h-11 flex-none cursor-pointer items-center gap-2 whitespace-nowrap rounded-full pl-3 pr-3.5 text-[15px] sm:pl-3.5 sm:pr-4"
+      style={{
+        background: colors.bg,
+        border: `1.5px solid ${colors.border}`,
+        color: colors.fg,
+        boxShadow: `0 3px 0 ${colors.edge}`,
+        fontFamily: FIGTREE,
+        fontWeight: 600,
+      }}
+    >
+      {icon && (
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <path d={icon.path} fill={icon.color} fillRule="evenodd" />
+        </svg>
+      )}
+      <span>{label}</span>
+      {count && (
+        <span className="text-[13px]" style={{ color: colors.count, fontVariantNumeric: "tabular-nums" }}>
+          {count}
+        </span>
+      )}
+    </button>
+  );
+}
+
+export default function Chips({
+  allCount,
+  counts,
+  filter,
+  onFilter,
+}: {
+  allCount: number;
+  counts: Record<MarkerCategory, number>;
+  filter: MarkerCategory | null;
+  onFilter: (f: MarkerCategory | null) => void;
+}) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDoc = (e: PointerEvent) => { if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMoreOpen(false); };
+    document.addEventListener("pointerdown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [moreOpen]);
+
+  const pick = (f: MarkerCategory | null) => {
+    onFilter(f === filter ? null : f); // tapping the selected chip again returns to All
+    setMoreOpen(false);
+  };
+  const catChip = (c: MarkerCategory) => (
+    <Chip
+      key={c}
+      testId={`chip-${c}`}
+      label={CATEGORY_NAME[c]}
+      count={formatCount(counts[c])}
+      icon={{ path: CATEGORY_ICON[c], color: theme.category[c] }}
+      selected={filter === c}
+      onClick={() => pick(c)}
+    />
+  );
+  const moreSelected = filter !== null && MORE.includes(filter);
+
+  return (
+    <div className="pointer-events-auto relative flex w-full gap-2 overflow-x-auto px-5 pb-1 sm:w-auto sm:gap-2.5 sm:overflow-visible sm:px-0 [scrollbar-width:none]">
+      <Chip testId="chip-all" label="All" count={formatCount(allCount)} selected={filter === null} onClick={() => pick(null)} />
+      {MAIN.map(catChip)}
+      <div ref={moreRef} className="relative flex-none">
+        <Chip
+          testId="chip-more"
+          label={moreSelected ? CATEGORY_NAME[filter] : "More"}
+          count={moreSelected ? formatCount(counts[filter]) : undefined}
+          icon={
+            moreSelected
+              ? { path: CATEGORY_ICON[filter], color: theme.category[filter] }
+              : { path: MORE_ICON, color: theme.text.onDarkQuiet }
+          }
+          selected={moreSelected}
+          ariaExpanded={moreOpen}
+          onClick={() => setMoreOpen((o) => !o)}
+        />
+        {moreOpen && (
+          <div
+            data-testid="more-menu"
+            className="fixed bottom-[104px] right-5 z-10 flex flex-col gap-2 rounded-[22px] p-2 sm:absolute sm:bottom-[calc(100%+12px)] sm:right-0"
+            style={{ background: theme.surface.chip, border: `1.5px solid ${theme.surface.chipBorder}`, boxShadow: `0 3px 0 ${theme.surface.navyButtonEdge}` }}
+          >
+            {MORE.map(catChip)}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
