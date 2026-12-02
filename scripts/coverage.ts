@@ -4,6 +4,7 @@
 
 import { createReadStream } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { buildDictionary, CASE_SENSITIVE, US_TAGS, type Entry } from "./dictionary.ts";
 
 // ---------- text matching ----------
@@ -24,9 +25,9 @@ for (const e of buildDictionary()) {
   else ciMap.set(key.toLowerCase(), e);
 }
 
-type Hit = { code: string; term: string; pos: number };
+export type Hit = { code: string; term: string; pos: number };
 
-function findPlaces(text: string): Hit[] {
+export function findPlaces(text: string): Hit[] {
   const toks = tokenize(text);
   const hits: Hit[] = [];
   for (let i = 0; i < toks.length; ) {
@@ -52,7 +53,7 @@ type Field = keyof typeof WEIGHTS;
 const MARKET_SHARE = 0.5;
 
 // Source-neutral input to the tagger. Each source maps its own fields onto this shape.
-type TagInput = { title: string; subtitle: string; tags: string[]; categories: string[]; marketTitles: string[] };
+export type TagInput = { title: string; subtitle: string; tags: string[]; categories: string[]; marketTitles: string[] };
 
 const kalshiTagInput = (ev: any, series: any): TagInput => ({
   title: ev.title ?? "",
@@ -63,7 +64,7 @@ const kalshiTagInput = (ev: any, series: any): TagInput => ({
 });
 
 // Jupiter: title/subtitle live in event.metadata; tags and category/subcategory are on the event.
-const jupiterTagInput = (ev: any): TagInput => ({
+export const jupiterTagInput = (ev: any): TagInput => ({
   title: ev.metadata?.title ?? "",
   subtitle: ev.metadata?.subtitle ?? "",
   tags: ev.tags ?? [],
@@ -71,7 +72,7 @@ const jupiterTagInput = (ev: any): TagInput => ({
   marketTitles: (ev.markets ?? []).map((m: any) => m.title),
 });
 
-function tagEvent(input: TagInput) {
+export function tagEvent(input: TagInput) {
   const fields: Record<Field, Hit[]> = {
     title: findPlaces(input.title),
     subtitle: findPlaces(input.subtitle),
@@ -149,7 +150,7 @@ function isMultiLeg(ev: any): string | null {
 
 // ---------- report helpers ----------
 
-function mulberry32(seed: number) {
+export function mulberry32(seed: number) {
   return () => {
     seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
     let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -157,7 +158,7 @@ function mulberry32(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-function sample<T>(arr: T[], n: number, rand: () => number): T[] {
+export function sample<T>(arr: T[], n: number, rand: () => number): T[] {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
@@ -173,7 +174,7 @@ const countBy = <T>(arr: T[], key: (x: T) => string) => {
 };
 
 // Same rules mapped onto Jupiter fields (eventId/series in place of Kalshi tickers).
-function isMultiLegJupiter(ev: any): string | null {
+export function isMultiLegJupiter(ev: any): string | null {
   if (/COMBO/i.test(ev.eventId) || /COMBO/i.test(ev.metadata?.series ?? "")) return "id/series contains COMBO";
   if (/[×]/.test(ev.metadata?.title ?? "")) return "title contains ×";
   if (/\b(combo|parlay)\b/i.test(`${ev.metadata?.title} ${ev.metadata?.subtitle}`)) return "title mentions combo/parlay";
@@ -260,7 +261,7 @@ async function* lines(path: string) {
   if (buf) yield buf;
 }
 
-async function readJupiter(path: string): Promise<{ meta: any; events: any[] }> {
+export async function readJupiter(path: string): Promise<{ meta: any; events: any[] }> {
   let meta: any = null;
   const events: any[] = [];
   for await (const line of lines(path)) {
@@ -422,7 +423,11 @@ async function mainJupiter() {
   console.log(text);
 }
 
-main().catch((err) => {
-  console.error(err instanceof Error ? err.stack ?? err.message : err);
-  process.exit(1);
-});
+// Run only when executed directly (npm run coverage / coverage:jupiter), not when imported
+// by other scripts (e.g. build-globe.ts) for the tagging functions above.
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  main().catch((err) => {
+    console.error(err instanceof Error ? err.stack ?? err.message : err);
+    process.exit(1);
+  });
+}

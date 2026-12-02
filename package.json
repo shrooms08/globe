@@ -7,7 +7,8 @@
     "coverage": "tsx scripts/coverage.ts",
     "typecheck": "tsc",
     "pull:jupiter": "tsx scripts/pull-jupiter.ts",
-    "coverage:jupiter": "tsx scripts/coverage.ts --source=jupiter"
+    "coverage:jupiter": "tsx scripts/coverage.ts --source=jupiter",
+    "build:globe": "tsx scripts/build-globe.ts"
   },
   "keywords": [],
   "author": "",
