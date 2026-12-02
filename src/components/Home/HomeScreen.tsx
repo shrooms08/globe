@@ -1,10 +1,12 @@
 "use client";
 
-// Home screen around the planet (design screens "01 Home" and "01m Home mobile"):
-// wordmark top left, live counter top centre (under the wordmark on mobile), hint line and category chips
-// at the bottom. The Connect wallet slot (top right) is intentionally left empty for now.
-import { useEffect, useMemo, useState } from "react";
+// Home screen around the planet (design screens "01 Home", "01m Home mobile") and the country view
+// ("02 Country open"): wordmark, live counter, hint line and category chips on Home; the country panel,
+// a "Whole world" button and the chips while a country is open. The Connect wallet slot stays empty.
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Planet from "@/components/Planet";
+import CountryPanel from "@/components/Country/CountryPanel";
+import { PANEL_SPACE_PX } from "@/components/Planet/layout";
 import { theme, type MarkerCategory } from "@/theme";
 import { toMarkerCategory, totalsFor, type GlobeFile } from "@/lib/globe-data";
 import Counter from "./Counter";
@@ -12,6 +14,9 @@ import Chips from "./Chips";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
 const FIGTREE = "var(--font-figtree), sans-serif";
+const { skyGlow, sky, deepSpace } = theme.background;
+// Screen 02 moves the background glow left with the planet (35% instead of 50%).
+const COUNTRY_GRADIENT = `radial-gradient(120% 95% at 35% 32%, ${skyGlow} 0%, ${sky} 48%, ${deepSpace} 100%)`;
 
 function Wordmark() {
   return (
@@ -29,9 +34,28 @@ function Wordmark() {
   );
 }
 
+function WholeWorldButton({ onClick, testId }: { onClick: () => void; testId: string }) {
+  const s = theme.surface;
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={onClick}
+      className="pointer-events-auto flex h-11 flex-none cursor-pointer items-center gap-2 whitespace-nowrap rounded-full pl-3 pr-[18px] text-[15px]"
+      style={{ background: s.chip, border: `1.5px solid ${s.chipBorder}`, color: theme.text.onDark, fontFamily: FIGTREE, fontWeight: 600 }}
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M14.5 6l-6 6 6 6 1.5-1.5-4.5-4.5 4.5-4.5z" fill={theme.text.onDark} />
+      </svg>
+      Whole world
+    </button>
+  );
+}
+
 export default function HomeScreen() {
   const [data, setData] = useState<GlobeFile | null>(null);
   const [filter, setFilter] = useState<MarkerCategory | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
 
   useEffect(() => {
     fetch("/globe.json")
@@ -43,32 +67,80 @@ export default function HomeScreen() {
       .catch((err) => console.error(err));
   }, []);
 
+  const goHome = useCallback(() => setSelected(null), []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") goHome(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [goHome]);
+
   const counts = useMemo(() => {
     const c = { politics: 0, sports: 0, weather: 0, economics: 0, culture: 0, esports: 0, other: 0 } as Record<MarkerCategory, number>;
     if (data) for (const [cat, v] of Object.entries(data.totals.byCategory)) c[toMarkerCategory(cat)] += v.events;
     return c;
   }, [data]);
   const totals = useMemo(() => (data ? totalsFor(data, filter) : null), [data, filter]);
+  const open = selected !== null && data !== null;
+
+  const chips = (className?: string) =>
+    data && <Chips allCount={data.totals.activeEvents} counts={counts} filter={filter} onFilter={setFilter} className={className} />;
 
   return (
     <>
-      <Planet data={data} filter={filter} />
+      {/* Country background (glow at 35%) fades over the Home background set on <main>. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 transition-opacity duration-[900ms]"
+        style={{ background: COUNTRY_GRADIENT, opacity: open ? 1 : 0 }}
+      />
 
-      {/* Top: wordmark (left), counter (centre on desktop, under the wordmark on mobile), empty wallet slot (right). */}
+      <Planet data={data} filter={filter} selected={selected} onSelect={setSelected} />
+
+      {/* Top: wordmark (left), counter (Home only), empty wallet slot (right). On mobile in a country the
+          wordmark gives way to the Whole world button. */}
       <div className="pointer-events-none absolute inset-x-[22px] top-[calc(env(safe-area-inset-top)+14px)] z-[3] flex flex-col items-start gap-5 sm:inset-x-9 sm:top-7 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:gap-0">
-        <Wordmark />
-        <div className="self-center">{totals && <Counter totals={totals} />}</div>
+        <div className={open ? "hidden sm:block" : ""}>
+          <Wordmark />
+        </div>
+        {open && (
+          <div className="sm:hidden">
+            <WholeWorldButton onClick={goHome} testId="whole-world-mobile" />
+          </div>
+        )}
+        <div
+          className="self-center transition-opacity duration-300"
+          style={{ opacity: open ? 0 : 1, visibility: open ? "hidden" : "visible" }}
+        >
+          {totals && <Counter totals={totals} />}
+        </div>
         <div aria-hidden="true" className="hidden sm:block" />
       </div>
 
-      {/* Bottom: hint line and category chips. */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-10 z-[3] flex flex-col items-center gap-3.5 sm:bottom-9 sm:gap-4">
-        <span className="text-[13px] sm:text-sm" style={{ fontFamily: FIGTREE, fontWeight: 600, color: theme.text.onDarkQuiet }}>
-          <span className="sm:hidden">Drag to spin · Tap a marker</span>
-          <span className="hidden sm:inline">Drag to spin · Taller markers traded more today</span>
-        </span>
-        {data && <Chips allCount={data.totals.activeEvents} counts={counts} filter={filter} onFilter={setFilter} />}
-      </div>
+      {open ? (
+        <>
+          {/* One chip row. Desktop: Whole world bottom-left (screen 02) with the chips beside it, left of the
+              panel. Mobile: chips just above the bottom sheet (Whole world sits at the top). */}
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-[calc(58vh+12px)] z-[3] flex items-center gap-3 sm:bottom-8 sm:left-9 sm:right-[var(--panel-space)]"
+            style={{ ["--panel-space" as string]: `${PANEL_SPACE_PX + 12}px` }}
+          >
+            <div className="hidden sm:block">
+              <WholeWorldButton onClick={goHome} testId="whole-world" />
+            </div>
+            {chips("min-w-0 flex-1 px-4 sm:px-0")}
+          </div>
+          <CountryPanel data={data} code={selected} filter={filter} onClose={goHome} onSelect={setSelected} />
+        </>
+      ) : (
+        /* Home bottom: hint line and category chips. */
+        <div className="pointer-events-none absolute inset-x-0 bottom-10 z-[3] flex flex-col items-center gap-3.5 sm:bottom-9 sm:gap-4">
+          <span className="text-[13px] sm:text-sm" style={{ fontFamily: FIGTREE, fontWeight: 600, color: theme.text.onDarkQuiet }}>
+            <span className="sm:hidden">Drag to spin · Tap a marker</span>
+            <span className="hidden sm:inline">Drag to spin · Taller markers traded more today</span>
+          </span>
+          {chips()}
+        </div>
+      )}
     </>
   );
 }

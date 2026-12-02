@@ -8,6 +8,9 @@ export type GlobeEvent = {
   category: string;
   volume24hUsd: number;
   closeTime: string | null;
+  /** Number of open markets with a YES price. */
+  openMarkets: number;
+  /** Open markets, highest YES price first (top 3 in globe.json, all in countries/<CODE>.json). */
   markets: GlobeMarket[];
 };
 export type GlobeCountry = {
@@ -15,6 +18,8 @@ export type GlobeCountry = {
   name: string;
   lat: number;
   lng: number;
+  /** ISO 3166-1 numeric code; matches world-atlas feature ids. Null when there is no map shape (EU). */
+  ccn3: string | null;
   activeEvents: number;
   volume24hUsd: number;
   byCategory: Record<string, { events: number; volume24hUsd: number }>;
@@ -32,6 +37,16 @@ export type GlobeFile = {
   };
   categories: string[];
   countries: GlobeCountry[];
+};
+
+/** public/countries/<CODE>.json: every active event of one country, all open markets, by 24h volume. */
+export type CountryFile = {
+  generatedAt: string;
+  code: string;
+  name: string;
+  activeEvents: number;
+  volume24hUsd: number;
+  events: GlobeEvent[];
 };
 
 /** Data category -> marker category. finance counts as economics; tech, crypto, mentions (and anything unknown) as other. */
@@ -87,6 +102,58 @@ export function totalsFor(data: GlobeFile, category: MarkerCategory | null): Tot
     Object.entries(c.byCategory).some(([cat, v]) => toMarkerCategory(cat) === category && v.events > 0),
   ).length;
   return { events, volume24hUsd, countries };
+}
+
+/** A country's merged marker-category numbers. */
+export function countryCategories(c: GlobeCountry): Partial<Record<MarkerCategory, { events: number; volume24hUsd: number }>> {
+  const out: Partial<Record<MarkerCategory, { events: number; volume24hUsd: number }>> = {};
+  for (const [cat, v] of Object.entries(c.byCategory)) {
+    const k = toMarkerCategory(cat);
+    const b = out[k] ?? (out[k] = { events: 0, volume24hUsd: 0 });
+    b.events += v.events;
+    b.volume24hUsd += v.volume24hUsd;
+  }
+  return out;
+}
+
+export type CountryStats = { events: number; volume24hUsd: number; rank: number | null; mostly: MarkerCategory };
+
+/** Panel header numbers for a country under a filter. Rank is by 24h volume among countries with events. */
+export function countryStats(data: GlobeFile, code: string, filter: MarkerCategory | null): CountryStats {
+  const c = data.countries.find((x) => x.code === code)!;
+  const pick = (x: GlobeCountry) => (filter ? countryCategories(x)[filter] ?? { events: 0, volume24hUsd: 0 } : { events: x.activeEvents, volume24hUsd: x.volume24hUsd });
+  const mine = pick(c);
+  let rank: number | null = null;
+  if (mine.events > 0) {
+    const ranked = data.countries
+      .map((x) => ({ code: x.code, ...pick(x) }))
+      .filter((x) => x.events > 0)
+      .sort((a, b) => b.volume24hUsd - a.volume24hUsd || a.code.localeCompare(b.code));
+    rank = ranked.findIndex((x) => x.code === code) + 1;
+  }
+  return { events: mine.events, volume24hUsd: mine.volume24hUsd, rank, mostly: filter ?? markerCategory(c) };
+}
+
+/** 1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st ... */
+export function ordinal(n: number): string {
+  const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";
+  return `${n}${s}`;
+}
+
+/** Price in cents: 0.34 -> "34¢"; below half a cent "<1¢"; above 99.5 cents ">99¢". */
+export function formatCents(usd: number | null): string {
+  if (usd == null) return "–";
+  const c = Math.round(usd * 100);
+  if (c < 1) return "<1¢";
+  if (c > 99) return ">99¢";
+  return `${c}¢`;
+}
+
+/** Great-circle distance in km. */
+export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const r = Math.PI / 180;
+  const x = Math.sin(a.lat * r) * Math.sin(b.lat * r) + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.cos((a.lng - b.lng) * r);
+  return Math.acos(Math.min(1, Math.max(-1, x))) * 6371;
 }
 
 /** Counter format: $24.7M, $480K, $812. */

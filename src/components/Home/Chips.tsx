@@ -63,26 +63,42 @@ export default function Chips({
   counts,
   filter,
   onFilter,
+  className = "w-full px-5 sm:w-auto sm:px-0",
 }: {
   allCount: number;
   counts: Record<MarkerCategory, number>;
   filter: MarkerCategory | null;
   onFilter: (f: MarkerCategory | null) => void;
+  /** Width/padding of the row (it scrolls sideways when it does not fit). */
+  className?: string;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ right: number; bottom: number } | null>(null);
   const moreRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!moreOpen) return;
-    const onDoc = (e: PointerEvent) => { if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMoreOpen(false); };
+    const inside = (n: Node) => moreRef.current?.contains(n) || menuRef.current?.contains(n);
+    const onDoc = (e: PointerEvent) => { if (!inside(e.target as Node)) setMoreOpen(false); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopImmediatePropagation(); // Esc closes the menu only, not the open country
+      setMoreOpen(false);
+    };
     document.addEventListener("pointerdown", onDoc);
-    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, { capture: true });
     return () => {
       document.removeEventListener("pointerdown", onDoc);
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, { capture: true });
     };
   }, [moreOpen]);
+  const toggleMore = () => {
+    // The menu is fixed-positioned above the More chip, so a scrolling chip row cannot clip it.
+    const r = moreRef.current?.getBoundingClientRect();
+    if (r) setMenuPos({ right: Math.max(12, window.innerWidth - r.right), bottom: window.innerHeight - r.top + 12 });
+    setMoreOpen((o) => !o);
+  };
 
   const pick = (f: MarkerCategory | null) => {
     onFilter(f === filter ? null : f); // tapping the selected chip again returns to All
@@ -102,7 +118,7 @@ export default function Chips({
   const moreSelected = filter !== null && MORE.includes(filter);
 
   return (
-    <div className="pointer-events-auto relative flex w-full gap-2 overflow-x-auto px-5 pb-1 sm:w-auto sm:gap-2.5 sm:overflow-visible sm:px-0 [scrollbar-width:none]">
+    <div className={`pointer-events-auto relative flex gap-2 overflow-x-auto pb-1 sm:gap-2.5 [scrollbar-width:none] ${className}`}>
       <Chip testId="chip-all" label="All" count={formatCount(allCount)} selected={filter === null} onClick={() => pick(null)} />
       {MAIN.map(catChip)}
       <div ref={moreRef} className="relative flex-none">
@@ -117,13 +133,20 @@ export default function Chips({
           }
           selected={moreSelected}
           ariaExpanded={moreOpen}
-          onClick={() => setMoreOpen((o) => !o)}
+          onClick={toggleMore}
         />
-        {moreOpen && (
+        {moreOpen && menuPos && (
           <div
+            ref={menuRef}
             data-testid="more-menu"
-            className="fixed bottom-[104px] right-5 z-10 flex flex-col gap-2 rounded-[22px] p-2 sm:absolute sm:bottom-[calc(100%+12px)] sm:right-0"
-            style={{ background: theme.surface.chip, border: `1.5px solid ${theme.surface.chipBorder}`, boxShadow: `0 3px 0 ${theme.surface.navyButtonEdge}` }}
+            className="fixed z-10 flex flex-col gap-2 rounded-[22px] p-2"
+            style={{
+              right: menuPos.right,
+              bottom: menuPos.bottom,
+              background: theme.surface.chip,
+              border: `1.5px solid ${theme.surface.chipBorder}`,
+              boxShadow: `0 3px 0 ${theme.surface.navyButtonEdge}`,
+            }}
           >
             {MORE.map(catChip)}
           </div>

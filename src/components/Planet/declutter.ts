@@ -17,21 +17,23 @@ export const markerScaleForZoom = (zoom: number) => Math.min(1.25, Math.max(0.3,
 type Item = { code: string; volume: number; normal: THREE.Vector3 };
 export type Layout = { hidden: Set<string>; nudged: Map<string, THREE.Vector3> };
 
-const order = (items: Item[]) => [...items].sort((a, b) => b.volume - a.volume || a.code.localeCompare(b.code));
+const order = (items: Item[], pinned: string | null) =>
+  [...items].sort((a, b) => Number(b.code === pinned) - Number(a.code === pinned) || b.volume - a.volume || a.code.localeCompare(b.code));
 
 /**
- * Greedy by volume, highest first. Without nudge: a marker whose pad overlaps an already-placed pad is
- * hidden. With nudge: it is moved along the surface, directly away from the pad it clashes with, to the
- * nearest clear spot (repeated until it clears every placed pad).
+ * Greedy by volume, highest first (a pinned code, the selected country, always goes first and is never
+ * hidden or moved). Without nudge: a marker whose pad overlaps an already-placed pad is hidden. With nudge:
+ * it is moved along the surface, directly away from the pad it clashes with, to the nearest clear spot
+ * (repeated until it clears every placed pad).
  */
-export function layoutMarkers(items: Item[], markerScale: number, nudge: boolean): Layout {
+export function layoutMarkers(items: Item[], markerScale: number, nudge: boolean, pinned: string | null = null): Layout {
   const minChord = (2 * PAD_OUTER_RADIUS * markerScale) / ANCHOR_RADIUS; // both pads, in unit-sphere chord
   const minAngle = 2 * Math.asin(Math.min(1, minChord / 2)) * 1.002; // tiny margin so pads just clear
   const placed: THREE.Vector3[] = [];
   const hidden = new Set<string>();
   const nudged = new Map<string, THREE.Vector3>();
   const tangent = new THREE.Vector3();
-  for (const it of order(items)) {
+  for (const it of order(items, pinned)) {
     const p = it.normal.clone();
     let clash = placed.find((q) => p.distanceTo(q) < minChord);
     if (clash && !nudge) {

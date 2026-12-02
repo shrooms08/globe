@@ -120,6 +120,8 @@ export type Marker = MarkerData & {
   iconScale: number;
   mats: { padOuter: THREE.MeshStandardMaterial; padInner: THREE.MeshStandardMaterial; column: THREE.MeshStandardMaterial };
   leader: THREE.Line; // shown only while nudged
+  rings: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>[]; // two hex rings, pulse while selected
+  focus: number; // eased scale: 0.7 while another country is selected, else 1
   trueNormal: THREE.Vector3; // unit direction of the true anchor
   normal: THREE.Vector3; // current (eased) anchor direction
   targetNormal: THREE.Vector3; // where the nudge rule wants it
@@ -168,6 +170,19 @@ export function makeMarker(d: MarkerData, maxVolume: number, mats: Materials): M
   leader.frustumCulled = false;
   leader.renderOrder = 10;
 
+  // Selected state (markerSpec): two hex rings, RingGeometry 0.036–0.046, 6 segments, pulsing outward.
+  const rings = [0, 1].map(() => {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.036, 0.046, 6),
+      new THREE.MeshBasicMaterial({ color: theme.category[cat], transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.012;
+    ring.visible = false;
+    inner.add(ring);
+    return ring;
+  });
+
   const height = columnHeight(d.all.volume24hUsd, maxVolume);
   const m: Marker = {
     ...d,
@@ -175,6 +190,8 @@ export function makeMarker(d: MarkerData, maxVolume: number, mats: Materials): M
     icons: { [cat]: icon }, iconCat: cat, iconScale: 1,
     mats: { padOuter, padInner, column: columnMat },
     leader,
+    rings,
+    focus: 1,
     trueNormal,
     normal: trueNormal.clone(),
     targetNormal: trueNormal.clone(),
@@ -201,10 +218,24 @@ function applyGeometry(m: Marker) {
   m.root.quaternion.setFromUnitVectors(UP, m.normal);
 }
 
-/** Point a marker at a new view (All or a category). Animated by stepMarker. */
-export function setMarkerView(m: Marker, view: MarkerView | null, maxVolume: number) {
-  m.inFilter = view !== null && view.events > 0;
-  if (!view || !m.inFilter) return; // keep the last look while it fades out
+/** Selected-state rings: pulse outward every `period` seconds (2.2 s per markerSpec), or hide. */
+export function stepRings(m: Marker, t: number, selected: boolean, period = 2.2) {
+  m.rings.forEach((r, j) => {
+    r.visible = selected;
+    if (!selected) return;
+    const p = (t / period + j * 0.5) % 1;
+    r.scale.setScalar(1 + p * 2.4);
+    r.material.opacity = (1 - p) * 0.85;
+  });
+}
+
+/**
+ * Point a marker at a new view (All or a category). Animated by stepMarker.
+ * keepVisible: the selected country stays on the planet even when it has nothing in the category.
+ */
+export function setMarkerView(m: Marker, view: MarkerView | null, maxVolume: number, keepVisible = false) {
+  m.inFilter = (view !== null && view.events > 0) || keepVisible;
+  if (!view || view.events === 0) return; // keep the last look (fading out, or pinned while selected)
   m.view = view;
   m.targetHeight = columnHeight(view.volume24hUsd, maxVolume);
 }
@@ -230,6 +261,7 @@ export function stepMarker(m: Marker, dt: number, mats: Materials, t: number, in
   m.mats.padInner.color.lerp(target.main, a);
   m.mats.column.color.lerp(target.main, a);
   m.mats.padOuter.color.lerp(target.dark, a);
+  for (const r of m.rings) r.material.color.lerp(target.main, a);
 
   // Icon swap: shrink the old icon, swap, grow the new one.
   if (m.iconCat !== m.view.category) {

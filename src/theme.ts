@@ -23,7 +23,8 @@ export const theme = {
       rock: "#A9927A", // mountain slopes
       snow: "#FFFFFF", // peaks
       ice: "#EAF3FA", // poles, Greenland
-      selected: "#C3B0FF", // selected land: category colour 40% to white (not used yet)
+      selected: "#C3B0FF", // selected land example (politics): category colour 40% to selectedMix
+      selectedMix: "#FFFFFF", // selected land = category colour mixed 40% toward this
     },
     light: {
       key: "#FFF2DC", // DirectionalLight, upper right, in front
@@ -49,12 +50,15 @@ export const theme = {
     inkQuiet: "#5B6290", // meta on panels
     yes: "#0E7A3E", // on yesPill
     yesPill: "#DDF5E6",
+    no: "#A92E33", // on noPill (app addition: the design shows no NO price pill; uses the Buy NO edge colour)
+    noPill: "#FBE4E3", // app addition, light tint of Buy NO
     link: "#2B5BD7", // on panels
   },
   surface: {
     panel: "#FFF8EE", // side panel, labels
     panelShadow: "#0A1238", // hard shadow under the hover label
     card: "#FFFFFF", // rows, inputs
+    rowShadow: "#E6DAC6", // hard shadow under market rows on the panel (02 Country open)
     hairline: "#EFE5D3", // borders on cream
     softButton: "#F1E8D8", // back, close, amounts
     chip: "#16245F",

@@ -16,7 +16,7 @@ export const SPHERE_DETAIL = 28; // 20 * (28 + 1)^2 = 16,820 faces
 
 type Ring = [number, number][];
 type Poly = { rings: Ring[]; minX: number; maxX: number; minY: number; maxY: number };
-type Country = { name: string; polys: Poly[] };
+type Country = { name: string; id: string | null; polys: Poly[] };
 
 /** Deterministic per-position noise in [0, 1). */
 export const rnd = (x: number, y: number, z: number) => {
@@ -101,7 +101,7 @@ function loadCountries(): Country[] {
         }
         return { rings, minX, maxX, minY, maxY };
       });
-      return { name: String(f.properties?.name ?? ""), polys };
+      return { name: String(f.properties?.name ?? ""), id: f.id == null ? null : String(f.id), polys };
     });
 }
 
@@ -110,6 +110,8 @@ export type World = {
   /** Country index per face (-1 = sea), for later use (selected-country tint). */
   faceCountry: Int16Array;
   countryNames: string[];
+  /** ISO 3166-1 numeric id per country index (world-atlas feature id), null when the shape has none. */
+  countryIds: (string | null)[];
   faceCount: number;
 };
 
@@ -175,5 +177,5 @@ export function buildWorld(): World {
   }
   geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
   geo.computeVertexNormals();
-  return { geometry: geo, faceCountry: fc, countryNames: cs.map((x) => x.name), faceCount: F };
+  return { geometry: geo, faceCountry: fc, countryNames: cs.map((x) => x.name), countryIds: cs.map((x) => x.id), faceCount: F };
 }

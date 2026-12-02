@@ -10,7 +10,7 @@
 
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { findPlaces, isMultiLegJupiter, jupiterTagInput, mulberry32, readJupiter, sample, tagEvent, tokenize } from "./coverage.ts";
 import { COUNTRY_CENTRES } from "./country-centres.ts";
@@ -19,6 +19,7 @@ const EVENTS_FILE = "data/jupiter-events.json";
 const TAGGED_FILE = "data/jupiter-tagged.json";
 const OUT = "data/globe.json";
 const PUBLIC_OUT = "public/globe.json";
+const COUNTRY_DIR = "public/countries";
 const PROVIDER = "polymarket";
 const TOP_EVENTS = 8;
 const TOP_MARKETS = 3;
@@ -129,11 +130,11 @@ function closeTimeIso(ev: any): string | null {
   return open.length ? new Date(Math.min(...open) * 1000).toISOString() : null;
 }
 
-function topMarkets(ev: any) {
+/** All open markets with a YES price, highest YES price first (the leading outcome first). */
+function openMarkets(ev: any) {
   return (ev.markets ?? [])
     .filter((m: any) => m.status === "open" && m.pricing?.buyYesPriceUsd != null)
-    .sort((a: any, b: any) => b.pricing.buyYesPriceUsd - a.pricing.buyYesPriceUsd)
-    .slice(0, TOP_MARKETS)
+    .sort((a: any, b: any) => b.pricing.buyYesPriceUsd - a.pricing.buyYesPriceUsd || String(a.marketId).localeCompare(String(b.marketId)))
     .map((m: any) => ({
       marketId: m.marketId,
       title: m.title,
@@ -144,8 +145,20 @@ function topMarkets(ev: any) {
 
 type GEvent = {
   eventId: string; title: string; category: string; volume24hUsd: number; closeTime: string | null;
-  markets: ReturnType<typeof topMarkets>; countries: string[]; recategorised: string;
+  markets: ReturnType<typeof openMarkets>; countries: string[]; recategorised: string;
 };
+
+/** Event shape shared by globe.json topEvents (top 3 markets) and countries/<CODE>.json (all open markets). */
+const eventOut = (e: GEvent, marketLimit?: number) => ({
+  eventId: e.eventId,
+  title: e.title,
+  category: e.category,
+  volume24hUsd: round2(e.volume24hUsd),
+  closeTime: e.closeTime,
+  openMarkets: e.markets.length,
+  markets: marketLimit ? e.markets.slice(0, marketLimit) : e.markets,
+});
+const byVolume = (a: GEvent, b: GEvent) => b.volume24hUsd - a.volume24hUsd || a.eventId.localeCompare(b.eventId);
 
 async function main() {
   const hashesBefore = await Promise.all(CHECK_UNCHANGED.map(sha256));
@@ -176,7 +189,7 @@ async function main() {
       category,
       volume24hUsd: vol,
       closeTime: closeTimeIso(ev),
-      markets: topMarkets(ev),
+      markets: openMarkets(ev),
       countries: secondary ? [row.country, secondary] : [row.country],
       recategorised,
     });
@@ -198,26 +211,19 @@ async function main() {
     }
     for (const b of Object.values(byCategory)) b.volume24hUsd = round2(b.volume24hUsd);
     const volume = evs.reduce((n, e) => n + e.volume24hUsd, 0);
+    const sorted = [...evs].sort(byVolume);
     return {
       code,
       name: centre?.name ?? code,
       lat: centre?.lat ?? null,
       lng: centre?.lng ?? null,
+      ccn3: centre?.ccn3 ?? null, // ISO numeric, matches world-atlas feature ids (for tinting the country)
       activeEvents: evs.length,
       volume24hUsd: round2(volume),
       _volumeRaw: volume,
+      _events: sorted,
       byCategory: Object.fromEntries(Object.entries(byCategory).sort((a, b) => b[1].volume24hUsd - a[1].volume24hUsd || a[0].localeCompare(b[0]))),
-      topEvents: [...evs]
-        .sort((a, b) => b.volume24hUsd - a.volume24hUsd || a.eventId.localeCompare(b.eventId))
-        .slice(0, TOP_EVENTS)
-        .map((e) => ({
-          eventId: e.eventId,
-          title: e.title,
-          category: e.category,
-          volume24hUsd: round2(e.volume24hUsd),
-          closeTime: e.closeTime,
-          markets: e.markets,
-        })),
+      topEvents: sorted.slice(0, TOP_EVENTS).map((e) => eventOut(e, TOP_MARKETS)),
     };
   });
   countries.sort((a, b) => b._volumeRaw - a._volumeRaw || a.code.localeCompare(b.code));
@@ -239,12 +245,33 @@ async function main() {
     source: "jupiter-polymarket",
     totals: { activeEvents: selected.length, countries: countries.length, volume24hUsd: round2(totalVolume), byCategory: totalsByCategory },
     categories: [...new Set(selected.map((e) => e.category))].sort(),
-    countries: countries.map(({ _volumeRaw, ...c }) => c),
+    countries: countries.map(({ _volumeRaw, _events, ...c }) => c),
   };
   await writeFile(OUT, JSON.stringify(globe));
   await mkdir("public", { recursive: true });
   await writeFile(PUBLIC_OUT, JSON.stringify(globe)); // served to the app at /globe.json
   const size = (await stat(OUT)).size;
+
+  // One file per country: all of its active events (two-country events appear in both), all open markets,
+  // highest 24h volume first. Served at /countries/<CODE>.json. Stale files from earlier builds are removed.
+  await mkdir(COUNTRY_DIR, { recursive: true });
+  const wanted = new Set(countries.map((c) => `${c.code}.json`));
+  for (const f of await readdir(COUNTRY_DIR)) if (/^[A-Z]{2}\.json$/.test(f) && !wanted.has(f)) await unlink(`${COUNTRY_DIR}/${f}`);
+  const countryFiles: { file: string; bytes: number }[] = [];
+  for (const c of countries) {
+    const body = JSON.stringify({
+      generatedAt: globe.generatedAt,
+      code: c.code,
+      name: c.name,
+      activeEvents: c.activeEvents,
+      volume24hUsd: c.volume24hUsd,
+      events: c._events.map((e) => eventOut(e)),
+    });
+    const file = `${COUNTRY_DIR}/${c.code}.json`;
+    await writeFile(file, body);
+    countryFiles.push({ file, bytes: Buffer.byteLength(body) });
+  }
+  const largest = [...countryFiles].sort((a, b) => b.bytes - a.bytes)[0];
 
   const hashesAfter = await Promise.all(CHECK_UNCHANGED.map(sha256));
 
@@ -260,6 +287,7 @@ async function main() {
   console.log(
     [
       `GLOBE FILE: ${OUT}, ${(size / 1024).toFixed(1)} KB`,
+      `COUNTRY FILES: ${countryFiles.length} files in ${COUNTRY_DIR}, ${(countryFiles.reduce((n, f) => n + f.bytes, 0) / 1024).toFixed(1)} KB total, largest ${largest.file} ${(largest.bytes / 1024).toFixed(1)} KB`,
       `ACTIVE TAGGED EVENTS: ${selected.length}   COUNTRIES: ${countries.length}   TOTAL 24H VOLUME: ${usd(totalVolume)}`,
       `TWO-COUNTRY EVENTS: ${two.length}`,
       `15 TWO-COUNTRY EXAMPLES:`,

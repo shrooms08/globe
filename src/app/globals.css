@@ -4,3 +4,17 @@ html,
 body {
   height: 100%;
 }
+
+/* Country panel (desktop) slides in from the right; bottom sheet (mobile) slides up. */
+@keyframes panel-in {
+  from {
+    transform: translateX(28px);
+    opacity: 0;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(48px);
+    opacity: 0;
+  }
+}
