@@ -1,0 +1,19 @@
+{
+  "name": "globe",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "pull": "tsx scripts/pull-markets.ts",
+    "coverage": "tsx scripts/coverage.ts",
+    "typecheck": "tsc"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
