@@ -1,40 +1,74 @@
-// Every colour used by the app lives here. Placeholder palette: final colours come from design.
+// Every colour used by the app lives here. Values come from the design spec
+// (design/Globe Visual Direction.dc.html: colorGroups, threeSpec, markerSpec) plus the "other" category
+// added for the app (#AFC0FF).
 
 export const theme = {
+  // Background: radial gradient, centre -> middle -> edge. Stars are drawn in three.js (Planet.tsx).
   background: {
-    top: "#050b24", // vertical gradient, top of the window
-    bottom: "#132a5c", // vertical gradient, bottom of the window
-    star: "#dfe8ff",
+    skyGlow: "#1F3C8C", // gradient centre
+    sky: "#12235E", // gradient middle
+    deepSpace: "#070D2B", // gradient edge
+    star: "#FFFFFF", // 70 points, 55–90% opacity
   },
-  sea: "#1f6fd1",
-  // Land tones: greens and sandy colours. Neighbouring countries get different entries.
-  land: ["#5fae4f", "#79bf55", "#4e9a47", "#9cc45c", "#d9c27e", "#c9ad6a", "#8fb45a"],
-  // Polygon side walls are darkened versions of the cap colour by this factor (0..1).
-  landSideDarken: 0.35,
-  light: {
-    ambient: "#9fb4d9",
-    key: "#fff4e0",
+  planet: {
+    sea: {
+      sea: "#2B87E3", // open water, flat
+      shallows: "#4FC3EE", // faces touching land
+      atmosphere: "#6FB6FF", // rim glow, additive
+    },
+    land: {
+      meadow: "#7CCB4F", // temperate land
+      forest: "#3FA34D", // tropics and north
+      sand: "#EBC96F", // deserts
+      rock: "#A9927A", // mountain slopes
+      snow: "#FFFFFF", // peaks
+      ice: "#EAF3FA", // poles, Greenland
+      selected: "#C3B0FF", // selected land: category colour 40% to white (not used yet)
+    },
+    light: {
+      key: "#FFF2DC", // DirectionalLight, upper right, in front
+      ambient: "#A9B8FF",
+    },
+    markerIcon: "#FFF4E0", // all icon objects
   },
-  // Hotspot pillar colour = the country's largest category by 24h volume.
+  // Marker categories. "other" groups tech, crypto and mentions.
   category: {
-    politics: "#e2463f",
-    sports: "#f29b2c",
-    economics: "#f6d33c",
-    finance: "#b9e04a",
-    crypto: "#a061e8",
-    tech: "#3fd4c4",
-    culture: "#f06ab8",
-    esports: "#6a7bf0",
-    weather: "#e8f3ff",
-    mentions: "#c9c9c9",
-  } as Record<string, string>,
-  categoryFallback: "#ffffff",
-  label: {
-    background: "rgba(8, 14, 36, 0.88)",
-    border: "rgba(255, 255, 255, 0.18)",
-    text: "#f4f7ff",
-    muted: "#a9b6d6",
+    politics: "#9B7BFF",
+    sports: "#FF8A3D",
+    weather: "#6FE0FF",
+    economics: "#FFD23F",
+    culture: "#FF6FB5",
+    esports: "#FF4F64",
+    other: "#AFC0FF",
+  },
+  text: {
+    onDark: "#FFFFFF", // wordmark, chips
+    onDarkQuiet: "#AFC0FF", // tagline, hints, counts
+    ink: "#141B4D", // text on panels
+    inkQuiet: "#5B6290", // meta on panels
+    yes: "#0E7A3E", // on yesPill
+    yesPill: "#DDF5E6",
+    link: "#2B5BD7", // on panels
+  },
+  surface: {
+    panel: "#FFF8EE", // side panel, labels
+    panelShadow: "#0A1238", // hard shadow under the hover label
+    card: "#FFFFFF", // rows, inputs
+    hairline: "#EFE5D3", // borders on cream
+    softButton: "#F1E8D8", // back, close, amounts
+    chip: "#16245F",
+    chipBorder: "#2A3C8A",
+    primary: "#FFFFFF", // connect wallet
+    primaryEdge: "#B9C3EE",
+    navyButton: "#141B4D", // done
+    navyButtonEdge: "#0A1238",
+    buyYes: "#17994F",
+    buyYesEdge: "#0E6B36",
+    buyNo: "#E5484D",
+    buyNoEdge: "#A92E33",
+    buyNoOutline: "#C2343A",
+    live: "#3BE38A", // counter dot
   },
 } as const;
 
-export type Theme = typeof theme;
+export type MarkerCategory = keyof typeof theme.category;

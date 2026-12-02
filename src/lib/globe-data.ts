@@ -1,4 +1,5 @@
 // Types for public/globe.json (written by scripts/build-globe.ts) and small display helpers.
+import type { MarkerCategory } from "@/theme";
 
 export type GlobeMarket = { marketId: string; title: string; yesPriceUsd: number; noPriceUsd: number | null };
 export type GlobeEvent = {
@@ -27,23 +28,50 @@ export type GlobeFile = {
   countries: GlobeCountry[];
 };
 
-/** $1.04M, $596.8K, $812 */
-export function formatUsd(n: number): string {
-  if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
-  if (n >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
-  if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
-  return `$${Math.round(n)}`;
+/** Data category -> marker category. finance counts as economics; tech, crypto, mentions (and anything unknown) as other. */
+export function toMarkerCategory(category: string): MarkerCategory {
+  switch (category) {
+    case "politics":
+    case "sports":
+    case "weather":
+    case "economics":
+    case "culture":
+    case "esports":
+      return category;
+    case "finance":
+      return "economics";
+    default:
+      return "other"; // tech, crypto, mentions
+  }
 }
 
-/** The category with the largest 24h volume for a country. */
-export function topCategory(c: GlobeCountry): string {
-  let best = "";
-  let bestVol = -1;
+/** The country's largest marker category by 24h volume, after merging per toMarkerCategory. */
+export function markerCategory(c: GlobeCountry): MarkerCategory {
+  const vol = new Map<MarkerCategory, number>();
   for (const [cat, v] of Object.entries(c.byCategory)) {
-    if (v.volume24hUsd > bestVol || (v.volume24hUsd === bestVol && cat < best)) {
-      best = cat;
-      bestVol = v.volume24hUsd;
-    }
+    const m = toMarkerCategory(cat);
+    vol.set(m, (vol.get(m) ?? 0) + v.volume24hUsd);
   }
+  let best: MarkerCategory = "other";
+  let bestVol = -1;
+  for (const [cat, v] of vol) if (v > bestVol || (v === bestVol && cat < best)) { best = cat; bestVol = v; }
   return best;
+}
+
+export const CATEGORY_NAME: Record<MarkerCategory, string> = {
+  politics: "Politics",
+  sports: "Sports",
+  weather: "Weather",
+  economics: "Economics",
+  culture: "Culture",
+  esports: "Esports",
+  other: "Other",
+};
+
+/** Design format: $10.6M, $2.06M, $5.0M, $480K, $812. */
+export function formatVolume(usd: number): string {
+  const v = usd / 1e6;
+  if (v >= 1) return `$${Number.isInteger(Math.round(v * 100) / 10) ? v.toFixed(1) : v.toFixed(2)}M`;
+  if (usd >= 1000) return `$${Math.round(usd / 1000)}K`;
+  return `$${Math.round(usd)}`;
 }

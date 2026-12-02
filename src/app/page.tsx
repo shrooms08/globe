@@ -1,17 +1,15 @@
-import GlobeClient from "@/components/GlobeClient";
-import Stars from "@/components/Stars";
+import Planet from "@/components/Planet";
 import { theme } from "@/theme";
+
+const { skyGlow, sky, deepSpace } = theme.background;
 
 export default function Home() {
   return (
     <main
       className="fixed inset-0 overflow-hidden"
-      style={{ background: `linear-gradient(to bottom, ${theme.background.top}, ${theme.background.bottom})` }}
+      style={{ background: `radial-gradient(120% 95% at 50% 32%, ${skyGlow} 0%, ${sky} 48%, ${deepSpace} 100%)` }}
     >
-      <Stars />
-      <div className="absolute inset-0">
-        <GlobeClient />
-      </div>
+      <Planet />
     </main>
   );
 }
