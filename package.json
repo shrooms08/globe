@@ -19,6 +19,7 @@
   "type": "module",
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
+    "@types/geoip-country": "^5.0.0",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
@@ -30,11 +31,17 @@
   },
   "dependencies": {
     "@wallet-standard/core": "^1.1.2",
+    "geoip-country": "^5.0.202612021827",
     "next": "^16.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0",
     "topojson-client": "^3.1.0",
     "world-atlas": "^2.0.2"
+  },
+  "overrides": {
+    "geoip-country": {
+      "ip-address": "10.7.7"
+    }
   }
 }

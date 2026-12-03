@@ -69,8 +69,8 @@ export async function startRefresher(): Promise<void> {
   if (state.started) return; // dev server reloads call this again
   state.started = true;
   // On a stop signal Next.js waits for open connections, and an open tab polling prices never lets go: the old server
-  // would live on and share the Jupiter rate limit with the new one.
-  for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => setTimeout(() => process.exit(0), 10_000));
+  // would live on and share the Jupiter rate limit with the new one. Hosts usually kill after 10 seconds.
+  for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => setTimeout(() => process.exit(0), 8_000));
   const { globe } = await getData();
   const loop = async () => {
     await refreshOnce();

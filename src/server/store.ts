@@ -13,11 +13,11 @@ const shared = globalThis as typeof globalThis & { __globeStore?: Store };
 const store = (shared.__globeStore ??= { data: null, loading: null, refreshing: false });
 
 const root = () => path.resolve(/*turbopackIgnore: true*/ process.cwd());
-const liveDir = () => path.resolve(/*turbopackIgnore: true*/ root(), process.env.LIVE_DATA_DIR || "data/live");
+const dataDir = () => path.resolve(/*turbopackIgnore: true*/ root(), process.env.DATA_DIR || "data/live");
 const readJson = async (file: string) => JSON.parse(await readFile(/*turbopackIgnore: true*/ file, "utf8"));
 
 async function load(): Promise<StoreData> {
-  const saved = path.join(liveDir(), "snapshot.json");
+  const saved = path.join(dataDir(), "snapshot.json");
   try {
     const data = (await readJson(saved)) as StoreData;
     if (!data.globe?.countries?.length || !data.countries) throw new Error("snapshot is incomplete");
@@ -45,8 +45,8 @@ export async function getData(): Promise<StoreData> {
 /** Swap in a completed refresh, then save it. The old file is replaced only once the new one is fully written. */
 export async function replaceData(data: StoreData): Promise<void> {
   store.data = data;
-  const file = path.join(liveDir(), "snapshot.json");
-  await mkdir(/*turbopackIgnore: true*/ liveDir(), { recursive: true });
+  const file = path.join(dataDir(), "snapshot.json");
+  await mkdir(/*turbopackIgnore: true*/ dataDir(), { recursive: true });
   await writeFile(/*turbopackIgnore: true*/ `${file}.tmp`, JSON.stringify(data));
   await rename(/*turbopackIgnore: true*/ `${file}.tmp`, file);
 }
