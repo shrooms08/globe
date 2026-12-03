@@ -1,13 +1,16 @@
 "use client";
 
-// "Connect wallet" (screens 01, 01m, 02); once connected, the short address and SOL balance (screen 03) with Disconnect.
+// "Connect wallet" (screens 01, 01m, 02); once connected, the short address and SOL balance (screen 03), with a menu: Your
+// positions and Disconnect.
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { theme } from "@/theme";
 import { shortAddress, type WalletState } from "./useWallet";
 
+const Positions = dynamic(() => import("./Positions"), { ssr: false });
 const WALLET_ICON = "M3 7a3 3 0 0 1 3-3h11v3H6a1 1 0 0 0 0 2h15v11H6a3 3 0 0 1-3-3z M16.5 13a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z";
 
-export default function WalletButton({ wallet }: { wallet: WalletState }) {
+export default function WalletButton({ wallet, fills }: { wallet: WalletState; fills: number }) {
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const s = theme.surface;
@@ -49,15 +52,21 @@ export default function WalletButton({ wallet }: { wallet: WalletState }) {
         {wallet.balances && <span className="hidden lg:inline" style={{ color: theme.text.onDarkQuiet }}>{wallet.balances.sol.toFixed(2)} SOL</span>}
       </button>
       {menu && (
-        <button
-          type="button"
-          data-testid="disconnect"
-          onClick={() => { setMenu(false); wallet.disconnect(); }}
-          className="absolute right-0 top-[calc(100%+8px)] h-11 w-full cursor-pointer rounded-full px-4 text-[15px] font-semibold"
-          style={{ ...font, background: s.primary, color: theme.text.ink, boxShadow: `0 4px 0 ${s.primaryEdge}` }}
+        <div
+          className="absolute right-0 top-[calc(100%+8px)] flex w-[min(360px,calc(100vw-44px))] flex-col gap-4 rounded-[24px] p-4"
+          style={{ ...font, background: s.panel, color: theme.text.ink, boxShadow: `0 6px 0 ${s.panelShadow}` }}
         >
-          Disconnect
-        </button>
+          <Positions address={wallet.address} fills={fills} />
+          <button
+            type="button"
+            data-testid="disconnect"
+            onClick={() => { setMenu(false); wallet.disconnect(); }}
+            className="h-11 cursor-pointer rounded-full px-4 text-[15px] font-bold"
+            style={{ background: s.softButton }}
+          >
+            Disconnect
+          </button>
+        </div>
       )}
     </div>
   );

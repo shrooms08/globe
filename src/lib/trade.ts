@@ -1,7 +1,7 @@
 // Shared by the trade panel and the server: request/response shapes and the numbers both sides must agree on.
 
 export const MIN_ORDER_USD = 5;
-export const MAX_ORDER_USD = 100_000;
+export const MAX_ORDER_USD = 100;
 
 export type Side = "yes" | "no";
 
@@ -9,7 +9,8 @@ export type Side = "yes" | "no";
 export type WalletBalances = { address: string; sol: number; tokens: { symbol: string; balance: number }[] };
 
 /** POST /api/orders/preview. `priceUsd` is the price the player was looking at. */
-export type PreviewRequest = { wallet: string; marketId: string; side: Side; amountUsd: number; priceUsd: number };
+export type OrderRequest = { wallet: string; marketId: string; side: Side; amountUsd: number };
+export type PreviewRequest = OrderRequest & { priceUsd: number };
 
 /** Only readable details: the transaction Jupiter builds never leaves the server. */
 export type OrderPreview = {
@@ -17,7 +18,7 @@ export type OrderPreview = {
   outcome: string;
   side: Side;
   shares: number;
-  maxPriceUsd: number; // the order cannot fill above this
+  maxPriceUsd: number; // the server never builds an order that could fill above this
   feeUsd: number;
   totalUsd: number; // what leaves the wallet, fee included
   payoutUsd: number; // if the chosen side wins
@@ -26,10 +27,38 @@ export type OrderPreview = {
   expiresInSeconds: number;
 };
 
-export type PreviewProblem = "funds" | "sol" | "paused" | "closed" | "location" | "price" | "busy" | "refused";
-export type PreviewResponse =
-  | { ok: true; preview: OrderPreview }
-  | { ok: false; problem: PreviewProblem; message: string };
+export type Problem = {
+  ok: false;
+  problem: "funds" | "sol" | "paused" | "closed" | "location" | "price" | "busy" | "refused" | "inflight" | "invalid";
+  message: string;
+};
+export type PreviewResponse = { ok: true; preview: OrderPreview } | Problem;
+
+/** POST /api/orders/build: an unsigned transaction for the wallet to sign, and the order's id. */
+export type BuildResponse = { ok: true; id: string; transaction: string } | Problem;
+
+/** POST /api/orders/submit. ok means it was handed to Jupiter: the outcome comes from the status route. */
+export type SubmitRequest = { id: string; wallet: string; signedTransaction: string };
+export type SubmitResponse = { ok: true; id: string; signature: string } | Problem;
+
+/** GET /api/orders/status/[id] */
+export type OrderStatus = {
+  state: "pending" | "partly filled" | "filled" | "failed" | "expired";
+  done: boolean; // nothing more will happen to this order
+  message?: string; // for failed and expired: what happened, and whether money moved
+  fill?: { shares: number; priceUsd: number; totalUsd: number };
+};
+
+/** GET /api/positions/[address] */
+export type Position = {
+  id: string;
+  market: string;
+  outcome: string;
+  side: Side;
+  shares: number;
+  avgPriceUsd: number;
+  valueUsd: number | null; // null once the market has closed
+};
 
 /** 95.4¢: one decimal when it matters. */
 export const formatPrice = (usd: number) => `${Math.round(usd * 1000) / 10}¢`;

@@ -22,7 +22,16 @@ export function isAddress(s: unknown): s is string {
   return leadingZeros + (n === 0n ? 0 : Math.ceil(n.toString(16).length / 2)) === 32;
 }
 
-async function rpc(method: string, params: unknown[]): Promise<any> {
+/** Bytes to base58 (addresses and signatures). */
+export function toBase58(bytes: Uint8Array): string {
+  let n = BigInt(`0x${Buffer.from(bytes).toString("hex") || "0"}`);
+  let s = "";
+  for (; n > 0n; n /= 58n) s = B58[Number(n % 58n)] + s;
+  for (const b of bytes) { if (b) break; s = "1" + s; }
+  return s;
+}
+
+export async function rpc(method: string, params: unknown[]): Promise<any> {
   for (let attempt = 1; ; attempt++) {
     let status = 0;
     try {

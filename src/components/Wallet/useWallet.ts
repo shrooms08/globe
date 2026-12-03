@@ -22,11 +22,14 @@ export type WalletState = {
   connected: (s: Session) => void;
   setAddress: (address: string | null) => void;
   disconnect: () => void;
+  sign: (address: string, transaction: string) => Promise<string>;
+  reload: () => void; // balances, after a fill
 };
 
 export function useWallet(): WalletState {
   const [address, setAddressState] = useState<string | null>(null);
   const [balances, setBalances] = useState<WalletBalances | null>(null);
+  const [reads, setReads] = useState(0);
   const [picking, setPicking] = useState(false);
   const session = useRef<Session | null>(null);
 
@@ -46,6 +49,11 @@ export function useWallet(): WalletState {
     void session.current?.disconnect();
     setAddress(null);
   }, [setAddress]);
+  const sign = useCallback((a: string, transaction: string) => {
+    if (!session.current) return Promise.reject(new Error("The wallet is not connected"));
+    return session.current.sign(a, transaction);
+  }, []);
+  const reload = useCallback(() => setReads((n) => n + 1), []);
   const openPicker = useCallback(() => setPicking(true), []);
   const closePicker = useCallback(() => setPicking(false), []);
 
@@ -65,8 +73,8 @@ export function useWallet(): WalletState {
     return () => { live = false; clearTimeout(timer); };
   }, [connected, setAddress]);
 
+  useEffect(() => setBalances(null), [address]);
   useEffect(() => {
-    setBalances(null);
     if (!address) return;
     let live = true;
     const read = () =>
@@ -77,11 +85,11 @@ export function useWallet(): WalletState {
     void read();
     const timer = setInterval(read, 60_000);
     return () => { live = false; clearInterval(timer); };
-  }, [address]);
+  }, [address, reads]);
 
   return useMemo(
-    () => ({ address, balances, picking, openPicker, closePicker, connected, setAddress, disconnect }),
-    [address, balances, picking, openPicker, closePicker, connected, setAddress, disconnect],
+    () => ({ address, balances, picking, openPicker, closePicker, connected, setAddress, disconnect, sign, reload }),
+    [address, balances, picking, openPicker, closePicker, connected, setAddress, disconnect, sign, reload],
   );
 }
 

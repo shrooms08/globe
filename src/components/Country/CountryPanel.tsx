@@ -14,6 +14,7 @@ import {
 import { ANCHOR_OVERRIDES } from "@/components/Planet/anchors";
 import type { Side } from "@/lib/trade";
 import type { WalletState } from "@/components/Wallet/useWallet";
+import type { OrderControl } from "@/components/Trade/useOrder";
 import MarketRow from "./MarketRow";
 import { useCountryFile } from "./useCountryFile";
 import { useLivePrices } from "./useLivePrices";
@@ -77,6 +78,7 @@ export default function CountryPanel({
   code,
   filter,
   wallet,
+  order,
   onClose,
   onSelect,
 }: {
@@ -84,6 +86,7 @@ export default function CountryPanel({
   code: string;
   filter: MarkerCategory | null;
   wallet: WalletState;
+  order: OrderControl;
   onClose: () => void;
   onSelect: (code: string) => void;
 }) {
@@ -153,7 +156,7 @@ export default function CountryPanel({
       </button>
 
       {trade && tradeMarket ? (
-        <TradePanel country={country.name} event={trade.event} market={tradeMarket} closed={tradeClosed} side={trade.side} wallet={wallet} onBack={() => setTrade(null)} />
+        <TradePanel country={country.name} event={trade.event} market={tradeMarket} closed={tradeClosed} side={trade.side} wallet={wallet} order={order} onBack={() => setTrade(null)} />
       ) : (
       <>
       {/* Header */}

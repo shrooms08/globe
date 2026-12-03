@@ -12,6 +12,7 @@ import { theme, type MarkerCategory } from "@/theme";
 import { toMarkerCategory, totalsFor, type GlobeFile } from "@/lib/globe-data";
 import WalletButton from "@/components/Wallet/WalletButton";
 import { useWallet } from "@/components/Wallet/useWallet";
+import { STEP_TEXT, useOrder } from "@/components/Trade/useOrder";
 import Counter from "./Counter";
 import Chips from "./Chips";
 import { useGlobeData } from "./useGlobeData";
@@ -61,6 +62,10 @@ function WholeWorldButton({ onClick, testId }: { onClick: () => void; testId: st
 export default function HomeScreen({ initial }: { initial: GlobeFile }) {
   const { data, reconnecting } = useGlobeData(initial);
   const wallet = useWallet();
+  const order = useOrder(wallet.sign);
+  const { fills } = order;
+  const { reload } = wallet;
+  useEffect(() => { if (fills) reload(); }, [fills, reload]);
   const [filter, setFilter] = useState<MarkerCategory | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -118,12 +123,31 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
 
       {/* Wallet: top right, or left of the panel while a country is open on desktop (screen 02). */}
       <div
-        className="absolute right-[22px] top-[calc(env(safe-area-inset-top)+14px)] z-[3] sm:right-[var(--wallet-right)] sm:top-7"
+        className="absolute right-[22px] top-[calc(env(safe-area-inset-top)+14px)] z-[5] sm:right-[var(--wallet-right)] sm:top-7"
         style={{ ["--wallet-right" as string]: `${open ? PANEL_SPACE_PX + 12 : 36}px` }}
       >
-        <WalletButton wallet={wallet} />
+        <WalletButton wallet={wallet} fills={order.fills} />
       </div>
       {wallet.picking && <WalletPicker wallet={wallet} />}
+
+      {/* An order under way (or its outcome) while its trade panel is closed, for example after a reload. */}
+      {order.state && !order.shown && (
+        <div
+          role="status"
+          data-testid="order-notice"
+          className="absolute left-1/2 top-[calc(env(safe-area-inset-top)+134px)] z-[5] flex w-max max-w-[min(440px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded-[20px] px-4 py-2.5 text-sm sm:top-[88px]"
+          style={{ background: theme.surface.panel, color: theme.text.ink, boxShadow: `0 4px 0 ${theme.surface.panelShadow}`, fontFamily: FIGTREE, fontWeight: 600 }}
+        >
+          <span>
+            {order.state.step === "filled"
+              ? `${order.state.partly ? "Partly filled" : "Trade confirmed"}: ${order.state.order.side.toUpperCase()} on ${order.state.order.outcome}, ${order.state.order.market}`
+              : "message" in order.state ? order.state.message : `${STEP_TEXT[order.state.step]}: ${order.state.order.market}`}
+          </span>
+          {!order.running && (
+            <button type="button" onClick={order.clear} className="flex-none cursor-pointer rounded-full px-3 py-1.5 font-bold" style={{ background: theme.surface.softButton }}>OK</button>
+          )}
+        </div>
+      )}
 
       {reconnecting && (
         <div
@@ -149,7 +173,7 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
             </div>
             {chips("min-w-0 flex-1 px-4 sm:px-0")}
           </div>
-          <CountryPanel data={data} code={selected} filter={filter} wallet={wallet} onClose={goHome} onSelect={setSelected} />
+          <CountryPanel data={data} code={selected} filter={filter} wallet={wallet} order={order} onClose={goHome} onSelect={setSelected} />
         </>
       ) : (
         /* Home bottom: hint line and category chips. */

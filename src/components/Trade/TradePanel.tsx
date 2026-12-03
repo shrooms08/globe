@@ -1,13 +1,15 @@
 "use client";
 
-// Trade panel (screen "03 Trade"), inside the country panel: pick a side and an amount, then review what the order
-// would cost. Nothing is signed or sent here.
+// Trade panel (screen "03 Trade"), inside the country panel: pick a side and an amount, review what the order would
+// cost, then Confirm hands it to useOrder.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { theme } from "@/theme";
 import { CATEGORY_NAME, formatVolume, toMarkerCategory, type GlobeEvent, type GlobeMarket } from "@/lib/globe-data";
-import { formatDollars, formatPrice, MIN_ORDER_USD, type OrderPreview, type PreviewRequest, type PreviewResponse, type Side } from "@/lib/trade";
+import { formatDollars, formatPrice, MAX_ORDER_USD, MIN_ORDER_USD, type OrderPreview, type PreviewRequest, type PreviewResponse, type Side } from "@/lib/trade";
 import type { WalletState } from "@/components/Wallet/useWallet";
 import { CATEGORY_ICON } from "@/components/Home/icons";
+import OrderView from "./OrderView";
+import type { OrderControl } from "./useOrder";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
 const QUICK = [5, 10, 25];
@@ -29,7 +31,7 @@ function Line({ label, value, strong }: { label: string; value: string; strong?:
 }
 
 export default function TradePanel({
-  country, event, market, closed, side: firstSide, wallet, onBack,
+  country, event, market, closed, side: firstSide, wallet, order, onBack,
 }: {
   country: string;
   event: GlobeEvent;
@@ -37,6 +39,7 @@ export default function TradePanel({
   closed: boolean;
   side: Side;
   wallet: WalletState;
+  order: OrderControl;
   onBack: () => void;
 }) {
   const [side, setSide] = useState(firstSide);
@@ -50,7 +53,7 @@ export default function TradePanel({
   const priceOf = (x: Side) => (x === "yes" ? market.yesPriceUsd : market.noPriceUsd);
   const price = priceOf(side);
   const amount = /^\d+(\.\d{0,2})?$/.test(text) ? Number(text) : 0;
-  const enough = amount >= MIN_ORDER_USD;
+  const enough = amount >= MIN_ORDER_USD && amount <= MAX_ORDER_USD;
 
   // A clock for "still working" and the countdown, only while one of them is on screen.
   const ticking = phase.at !== "form";
@@ -70,6 +73,7 @@ export default function TradePanel({
   useEffect(() => toForm(), [wallet.address, toForm]); // a preview belongs to one wallet
 
   const review = async () => {
+    order.clear();
     if (!wallet.address) return wallet.openPicker();
     if (!price || !enough) return;
     request.current?.abort();
@@ -100,7 +104,7 @@ export default function TradePanel({
   const buy = { background: s.buyYes, color: theme.text.onDark, boxShadow: `0 6px 0 ${s.buyYesEdge}` };
   const info = { background: s.info, color: theme.text.info };
 
-  const back = phase.at === "review" ? () => toForm() : onBack;
+  const back = phase.at === "review" ? () => { order.clear(); toForm(); } : onBack;
   const header = (
     <div className="flex flex-none items-center justify-between">
       <button type="button" data-testid="trade-back" onClick={back} className="flex h-10 cursor-pointer items-center gap-1 rounded-full pl-2 pr-4 text-[15px] font-bold" style={{ background: s.softButton }}>
@@ -121,6 +125,18 @@ export default function TradePanel({
     </div>
   );
 
+  // This market's order: its progress and outcome take over the panel. One that was never sent
+  // ("stopped") leaves the player where they were, with the reason.
+  const mine = order.state?.order.marketId === market.marketId ? order.state : null;
+  const { setShown } = order;
+  const showing = mine !== null;
+  useEffect(() => {
+    setShown(showing);
+    return () => setShown(false);
+  }, [showing, setShown]);
+  const stopped = mine?.step === "stopped" ? mine.message : undefined;
+  if (mine && mine.step !== "stopped") return <OrderView state={mine} control={order} onDone={onBack} />;
+
   if (phase.at === "review") {
     const p = phase.preview;
     const left = Math.ceil(p.expiresInSeconds - elapsed / 1000);
@@ -130,7 +146,7 @@ export default function TradePanel({
         {header}
         {title}
         <div className="flex-none rounded-[18px] px-4 py-1.5 text-sm font-medium tabular-nums" style={{ background: s.card, border: `2px solid ${s.hairline}`, opacity: left > 0 ? 1 : 0.5 }}>
-          <Line label="You're buying" value={`${p.shares.toFixed(2)} ${word} shares`} />
+          <Line label="You're buying" value={`about ${p.shares.toFixed(2)} ${word} shares`} />
           <Line label="Highest price per share" value={formatPrice(p.maxPriceUsd)} />
           <Line label="Fee, included" value={formatDollars(p.feeUsd)} />
           <Line label="You pay" value={`${formatDollars(p.totalUsd)} in ${p.token}`} strong />
@@ -143,13 +159,23 @@ export default function TradePanel({
         <p role="status" data-testid="trade-expiry" className="flex-none rounded-2xl px-3.5 py-3 text-[13px] font-medium" style={info}>
           {left > 0 ? `These numbers hold for ${left} more second${left === 1 ? "" : "s"}.` : "This preview has expired. Prices may have changed."}
         </p>
+        {stopped && <p role="status" data-testid="order-stopped" className="flex-none rounded-2xl px-3.5 py-3 text-sm font-bold" style={{ background: theme.text.noPill, color: theme.text.no }}>{stopped}</p>}
         <div className="mt-auto flex flex-none flex-col gap-2.5 pt-1">
           {left > 0 ? (
-            <button type="button" data-testid="trade-confirm" disabled className={primary} style={buy}>Confirm</button>
+            <button
+              type="button"
+              data-testid="trade-confirm"
+              disabled={!wallet.address || order.running}
+              onClick={() => wallet.address && order.confirm({ wallet: wallet.address, marketId: market.marketId, side: p.side, amountUsd: p.totalUsd, market: p.market, outcome: p.outcome })}
+              className={primary}
+              style={buy}
+            >
+              Confirm · Buy {word} for {formatDollars(p.totalUsd)}
+            </button>
           ) : (
             <button type="button" data-testid="trade-refresh" onClick={review} className={primary} style={buy}>Refresh preview</button>
           )}
-          <span className="text-center text-xs font-medium" style={{ color: theme.text.inkQuiet }}>Trading switches on in the next step.</span>
+          <span className="text-center text-xs font-medium" style={{ color: theme.text.inkQuiet }}>{order.running ? "Your other order is still going through." : "Your wallet will ask you to approve the trade."}</span>
         </div>
       </div>
     );
@@ -159,7 +185,7 @@ export default function TradePanel({
   const slow = loading && elapsed >= OFFER_RETRY_MS;
   const message = closed
     ? "This market has closed, so it can't be traded any more."
-    : phase.at === "form" ? phase.message
+    : phase.at === "form" ? phase.message ?? stopped
     : slow ? "This is taking longer than usual." : elapsed >= STILL_WORKING_MS ? "Still working…" : undefined;
   const label = slow ? "Try again" : loading ? "Getting your preview…" : wallet.address ? "Review order" : "Connect wallet to continue";
 
@@ -191,7 +217,7 @@ export default function TradePanel({
       <div className="flex flex-none flex-col gap-2">
         <div className="flex items-baseline justify-between">
           <label htmlFor="trade-amount" className="text-[15px] font-bold">Amount</label>
-          <span className="text-[13px] font-medium" style={{ color: enough ? theme.text.inkQuiet : theme.text.no }}>Minimum ${MIN_ORDER_USD}</span>
+          <span className="text-[13px] font-medium" style={{ color: enough ? theme.text.inkQuiet : theme.text.no }}>{amount > MAX_ORDER_USD ? `Maximum $${MAX_ORDER_USD}` : `Minimum $${MIN_ORDER_USD}`}</span>
         </div>
         <div className="flex h-16 items-center rounded-[18px] px-[18px]" style={{ background: s.card, border: `2.5px solid ${theme.text.ink}`, font: `800 34px/1 ${GABARITO}` }}>
           <span>$</span>
