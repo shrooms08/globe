@@ -10,7 +10,10 @@
 
 const BASE_URL = "https://api.jup.ag/prediction/v1";
 const MIN_SPACING_MS = 1100;
-const MAX_429_RETRIES = 5;
+const MAX_429_RETRIES = 5; // live prices and positions
+const REFRESH_PATIENCE_MS = 3 * 60_000; // a refresh page keeps trying through HTTP 429 for this long
+const FIRST_PAUSE_MS = 2_000; // after an HTTP 429 the whole queue pauses; the pause doubles until a request succeeds
+const MAX_PAUSE_MS = 30_000;
 const MAX_TRANSIENT_RETRIES = 3; // 5xx, timeouts, dropped connections
 // Live prices go ahead of refresh pages, except that a waiting refresh page gets one slot after this many live
 // requests in a row. Without it, a few visitors watching different countries would block the refresh forever.
@@ -25,6 +28,7 @@ type Job = {
   priority: Priority;
   timeoutMs: number;
   n429: number;
+  since?: number; // first attempt
   nTransient: number;
   resolve: (v: any) => void;
   reject: (e: Error) => void;
@@ -43,6 +47,9 @@ function createQueue() {
   const stats = { requests: 0, http429: 0, transient: 0 };
   let lastStart = 0;
   let pausedUntil = 0;
+  let pauseMs = 0; // 0: the last request that could tell us succeeded
+  let pausedAt = 0;
+  let spacing = MIN_SPACING_MS;
   let liveStreak = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -56,7 +63,7 @@ function createQueue() {
 
   const pump = () => {
     if (timer || total() === 0) return;
-    const at = Math.max(lastStart + MIN_SPACING_MS, pausedUntil);
+    const at = Math.max(lastStart + spacing, pausedUntil);
     timer = setTimeout(() => {
       timer = null;
       if (Date.now() < pausedUntil) return pump(); // a 429 arrived while waiting
@@ -81,6 +88,8 @@ function createQueue() {
     const key = process.env.JUPITER_API_KEY;
     if (!key) return job.reject(new Error("JUPITER_API_KEY is not set on the server"));
     stats.requests++;
+    const started = Date.now();
+    job.since ??= started;
     const order = job.priority === "order"; // someone is watching: fail fast and let them retry
     let failure: string;
     let status: number | null = null;
@@ -93,16 +102,26 @@ function createQueue() {
         signal: AbortSignal.timeout(job.timeoutMs),
         cache: "no-store",
       });
-      if (res.ok) return job.resolve(await res.json());
+      if (res.ok) {
+        if (started >= pausedAt) pauseMs = 0;
+        return job.resolve(await res.json());
+      }
       status = res.status;
       body = (await res.text()).slice(0, 500);
       failure = `${job.body ? "POST" : "GET"} ${job.path} failed: HTTP ${res.status}\n${body}`;
       if (res.status === 429) {
         stats.http429++;
+        const now = Date.now();
+        // A request that was already on its way when the pause began says nothing new: it doesn't make the pause grow.
+        if (started >= pausedAt) {
+          pauseMs = Math.min(pauseMs * 2 || FIRST_PAUSE_MS, MAX_PAUSE_MS);
+          pausedAt = now;
+        }
         const reset = Number(res.headers.get("x-ratelimit-reset"));
-        pausedUntil = Math.max(pausedUntil, reset ? reset * 1000 + 250 : Date.now() + 2000);
-        console.warn(`[jupiter] HTTP 429 on ${job.path}; queue paused ${Math.max(0, pausedUntil - Date.now())} ms`);
-        if (job.n429++ < (order ? 1 : MAX_429_RETRIES)) return retry(job);
+        pausedUntil = Math.max(pausedUntil, now + pauseMs, reset ? reset * 1000 + 250 : 0);
+        console.warn(`[jupiter] HTTP 429 on ${job.path}; queue paused ${pausedUntil - now} ms`);
+        const again = job.priority === "refresh" ? now - job.since < REFRESH_PATIENCE_MS : job.n429++ < (order ? 1 : MAX_429_RETRIES);
+        if (again) return retry(job);
         return job.reject(new JupiterError(failure, status, body));
       }
       if (res.status < 500) return job.reject(new JupiterError(failure, status, body));
@@ -116,6 +135,8 @@ function createQueue() {
 
   return {
     stats,
+    /** The gap between requests; without a value, back to normal. */
+    setSpacing: (ms = MIN_SPACING_MS) => { spacing = ms; },
     waiting: (priority: Priority) => waiting[priority].length,
     /** GET, or POST when a body is given. */
     get: (path: string, priority: Priority, timeoutMs: number, body?: unknown) =>

@@ -6,7 +6,8 @@ import { toMarkerCategory, type LiveEvent, type LivePrices } from "../lib/globe-
 import { inPlayFirst } from "../lib/outcomes.ts";
 import { openMarkets } from "./globe-builder.ts";
 import { fetchEvent, jupiterQueue } from "./jupiter.ts";
-import { getData } from "./store.ts";
+import { getCountry, getData } from "./store.ts";
+import { readUpstream, UPSTREAM } from "./upstream.ts";
 
 const TTL_MS = 15_000;
 const TOP = 8;
@@ -14,8 +15,25 @@ const MAX_WAITING = 40; // beyond this, new events wait for a later read instead
 const KEEP_MS = 10 * 60_000;
 
 type Entry = { event: LiveEvent | null; checkedAt: number; loading: boolean };
-const shared = globalThis as typeof globalThis & { __livePrices?: Map<string, Entry> };
+const shared = globalThis as typeof globalThis & {
+  __livePrices?: Map<string, Entry>;
+  __upstreamPrices?: Map<string, { at: number; reply: Promise<LivePrices | null> }>;
+};
 const cache = (shared.__livePrices ??= new Map());
+const upstreamCache = (shared.__upstreamPrices ??= new Map());
+
+/** Upstream mode: the deployed site's own answer, kept for 15 seconds once nothing in it is still on its way. */
+function upstreamPrices(path: string): Promise<LivePrices | null> {
+  const now = Date.now();
+  for (const [p, e] of upstreamCache) if (now - e.at > TTL_MS) upstreamCache.delete(p);
+  let entry = upstreamCache.get(path);
+  if (!entry) {
+    upstreamCache.set(path, (entry = { at: now, reply: readUpstream<LivePrices>(path) }));
+    const forget = () => upstreamCache.delete(path);
+    entry.reply.then((r: LivePrices | null) => { if (r?.pending) forget(); }, forget);
+  }
+  return entry.reply;
+}
 
 function load(eventId: string, entry: Entry) {
   entry.loading = true;
@@ -38,6 +56,11 @@ function load(eventId: string, entry: Entry) {
  * and comes with all of its outcomes, from the last refresh until its live prices arrive. Null: unknown country.
  */
 export async function livePrices(code: string, category: MarkerCategory | null, only: string | null = null, open: string | null = null): Promise<LivePrices | null> {
+  if (UPSTREAM) {
+    void getCountry(code); // the order checks look markets up in it
+    const query = new URLSearchParams({ ...(category && { category }), ...(only && { event: only }), ...(open && { open }) });
+    return upstreamPrices(`/api/live/${code}?${query}`).catch(() => ({ code, category, pending: 0, events: [] }));
+  }
   const country = (await getData()).countries[code];
   if (!country) return null;
   const now = Date.now();
