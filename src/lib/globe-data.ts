@@ -8,6 +8,8 @@ export type GlobeEvent = {
   category: string;
   volume24hUsd: number;
   closeTime: string | null;
+  /** When these prices were fetched from Jupiter (ISO). */
+  fetchedAt: string;
   /** Number of open markets with a YES price. */
   openMarkets: number;
   /** Open markets, highest YES price first (top 3 in globe.json, all in countries/<CODE>.json). */
@@ -27,6 +29,8 @@ export type GlobeCountry = {
 };
 export type GlobeFile = {
   generatedAt: string;
+  /** When the pull behind this data finished (ISO). */
+  pulledAt: string;
   source: string;
   totals: {
     activeEvents: number;
@@ -42,12 +46,17 @@ export type GlobeFile = {
 /** public/countries/<CODE>.json: every active event of one country, all open markets, by 24h volume. */
 export type CountryFile = {
   generatedAt: string;
+  pulledAt: string;
   code: string;
   name: string;
   activeEvents: number;
   volume24hUsd: number;
   events: GlobeEvent[];
 };
+
+/** GET /api/live/[code]: current prices. `pending` events are being fetched right now. */
+export type LiveEvent = Pick<GlobeEvent, "eventId" | "fetchedAt" | "openMarkets" | "markets">;
+export type LivePrices = { code: string; category: MarkerCategory | null; pending: number; events: LiveEvent[] };
 
 /** Data category -> marker category. finance counts as economics; tech, crypto, mentions (and anything unknown) as other. */
 export function toMarkerCategory(category: string): MarkerCategory {
@@ -155,6 +164,8 @@ export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; ln
   const x = Math.sin(a.lat * r) * Math.sin(b.lat * r) + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.cos((a.lng - b.lng) * r);
   return Math.acos(Math.min(1, Math.max(-1, x))) * 6371;
 }
+
+export const isMarkerCategory = (s: string): s is MarkerCategory => Object.hasOwn(CATEGORY_NAME, s);
 
 /** Counter format: $24.7M, $480K, $812. */
 export function formatCompactUsd(usd: number): string {

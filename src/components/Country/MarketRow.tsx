@@ -3,6 +3,7 @@
 // One market row (screen 02): category icon tile, event title, "$X · 24h", YES price pill in cents.
 // Several open markets: the leading outcome's name is shown and the pill is its YES price.
 // Clicking expands the row to list up to 3 outcomes with YES and NO prices (no Buy buttons yet).
+import { useEffect, useRef, useState } from "react";
 import { theme } from "@/theme";
 import { formatCents, formatVolume, toMarkerCategory, type GlobeEvent } from "@/lib/globe-data";
 import { CATEGORY_ICON } from "@/components/Home/icons";
@@ -13,10 +14,19 @@ const FIGTREE = "var(--font-figtree), sans-serif";
 function Pill({ label, price, kind, small }: { label: string; price: string; kind: "yes" | "no"; small?: boolean }) {
   const bg = kind === "yes" ? theme.text.yesPill : theme.text.noPill;
   const fg = kind === "yes" ? theme.text.yes : theme.text.no;
+  // Brief highlight when the price changes: a new key restarts the CSS animation.
+  const last = useRef(price);
+  const [changes, setChanges] = useState(0);
+  useEffect(() => {
+    if (last.current === price) return;
+    last.current = price;
+    setChanges((n) => n + 1);
+  }, [price]);
   return (
     <div
-      className="flex flex-col items-center"
-      style={{ gap: 3, minWidth: small ? 46 : 56, padding: small ? "5px 6px" : "8px 8px", borderRadius: small ? 11 : 14, background: bg }}
+      key={changes}
+      className={`flex flex-col items-center ${changes ? "price-changed" : ""}`}
+      style={{ ["--flash" as string]: fg, gap: 3, minWidth: small ? 46 : 56, padding: small ? "5px 6px" : "8px 8px", borderRadius: small ? 11 : 14, background: bg }}
     >
       <span style={{ font: `700 ${small ? 10 : 11}px ${FIGTREE}`, color: fg, letterSpacing: "0.05em" }}>{label}</span>
       <span style={{ font: `800 ${small ? 16 : 20}px/1 ${GABARITO}`, color: fg }}>{price}</span>
@@ -57,7 +67,7 @@ export default function MarketRow({ event, expanded, onToggle }: { event: GlobeE
             {formatVolume(event.volume24hUsd)} · 24h{several ? ` · ${event.openMarkets} outcomes` : ""}
           </span>
         </div>
-        {lead ? <Pill label="YES" price={formatCents(lead.yesPriceUsd)} kind="yes" /> : <span />}
+        {lead ? <Pill label="YES" price={formatCents(lead.yesPriceUsd)} kind="yes" /> : <span style={{ font: `600 13px ${FIGTREE}`, color: theme.text.inkQuiet }}>Closed</span>}
       </button>
       {expanded && (
         <div data-testid="outcomes" className="flex flex-col" style={{ gap: 8, padding: "0 12px 12px 68px" }}>

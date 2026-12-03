@@ -18,3 +18,16 @@ body {
     opacity: 0;
   }
 }
+
+/* A price that just changed gets a ring that fades out (colour from the theme via --flash). */
+.price-changed {
+  animation: price-changed 1.4s ease-out;
+}
+@keyframes price-changed {
+  from {
+    box-shadow: 0 0 0 3px var(--flash);
+  }
+  to {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}

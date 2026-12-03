@@ -11,6 +11,7 @@ import { theme, type MarkerCategory } from "@/theme";
 import { toMarkerCategory, totalsFor, type GlobeFile } from "@/lib/globe-data";
 import Counter from "./Counter";
 import Chips from "./Chips";
+import { useGlobeData } from "./useGlobeData";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
 const FIGTREE = "var(--font-figtree), sans-serif";
@@ -52,20 +53,10 @@ function WholeWorldButton({ onClick, testId }: { onClick: () => void; testId: st
   );
 }
 
-export default function HomeScreen() {
-  const [data, setData] = useState<GlobeFile | null>(null);
+export default function HomeScreen({ initial }: { initial: GlobeFile }) {
+  const { data, reconnecting } = useGlobeData(initial);
   const [filter, setFilter] = useState<MarkerCategory | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetch("/globe.json")
-      .then((res) => {
-        if (!res.ok) throw new Error(`GET /globe.json failed: HTTP ${res.status}`);
-        return res.json() as Promise<GlobeFile>;
-      })
-      .then(setData)
-      .catch((err) => console.error(err));
-  }, []);
 
   const goHome = useCallback(() => setSelected(null), []);
   useEffect(() => {
@@ -76,14 +67,17 @@ export default function HomeScreen() {
 
   const counts = useMemo(() => {
     const c = { politics: 0, sports: 0, weather: 0, economics: 0, culture: 0, esports: 0, other: 0 } as Record<MarkerCategory, number>;
-    if (data) for (const [cat, v] of Object.entries(data.totals.byCategory)) c[toMarkerCategory(cat)] += v.events;
+    for (const [cat, v] of Object.entries(data.totals.byCategory)) c[toMarkerCategory(cat)] += v.events;
     return c;
   }, [data]);
-  const totals = useMemo(() => (data ? totalsFor(data, filter) : null), [data, filter]);
-  const open = selected !== null && data !== null;
+  const totals = useMemo(() => totalsFor(data, filter), [data, filter]);
+  // A country that has no events left in newer data closes by itself.
+  const open = selected !== null && data.countries.some((c) => c.code === selected);
+  useEffect(() => { if (selected && !open) goHome(); }, [selected, open, goHome]);
 
-  const chips = (className?: string) =>
-    data && <Chips allCount={data.totals.activeEvents} counts={counts} filter={filter} onFilter={setFilter} className={className} />;
+  const chips = (className?: string) => (
+    <Chips allCount={data.totals.activeEvents} counts={counts} filter={filter} onFilter={setFilter} className={className} />
+  );
 
   return (
     <>
@@ -111,17 +105,28 @@ export default function HomeScreen() {
           className="self-center transition-opacity duration-300"
           style={{ opacity: open ? 0 : 1, visibility: open ? "hidden" : "visible" }}
         >
-          {totals && <Counter totals={totals} />}
+          <Counter totals={totals} />
         </div>
         <div aria-hidden="true" className="hidden sm:block" />
       </div>
+
+      {reconnecting && (
+        <div
+          role="status"
+          data-testid="reconnecting"
+          className="pointer-events-none absolute left-1/2 top-[calc(env(safe-area-inset-top)+134px)] z-[3] -translate-x-1/2 rounded-full px-3 py-1 text-[13px] sm:top-[84px]"
+          style={{ background: theme.surface.chip, border: `1.5px solid ${theme.surface.chipBorder}`, color: theme.text.onDarkQuiet, fontFamily: FIGTREE, fontWeight: 600 }}
+        >
+          Reconnecting…
+        </div>
+      )}
 
       {open ? (
         <>
           {/* One chip row. Desktop: Whole world bottom-left (screen 02) with the chips beside it, left of the
               panel. Mobile: chips just above the bottom sheet (Whole world sits at the top). */}
           <div
-            className="pointer-events-none absolute inset-x-0 bottom-[calc(58vh+12px)] z-[3] flex items-center gap-3 sm:bottom-8 sm:left-9 sm:right-[var(--panel-space)]"
+            className="pointer-events-none absolute inset-x-0 bottom-[calc(58dvh+12px)] z-[3] flex items-center gap-3 sm:bottom-8 sm:left-9 sm:right-[var(--panel-space)]"
             style={{ ["--panel-space" as string]: `${PANEL_SPACE_PX + 12}px` }}
           >
             <div className="hidden sm:block">

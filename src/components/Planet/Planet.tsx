@@ -2,7 +2,7 @@
 
 // The design planet (design/globe-planet.js) as a client-only React component.
 // Spec: threeSpec / markerSpec in design/Globe Visual Direction.dc.html.
-// Props: the /globe.json data (fetched once by the page), the active category filter (null = All),
+// Props: the globe data (polled by the page), the active category filter (null = All),
 // the selected country code (null = home view), and onSelect for marker clicks/taps.
 
 import { useEffect, useRef, useState } from "react";
@@ -221,14 +221,31 @@ export default function Planet({ data, filter, selected, onSelect }: PlanetProps
     let selectedCode: string | null = null; // the selection the planet has acted on
     let selEase = 0; // 0 home .. 1 country (marker scale blend)
 
-    const buildMarkers = (d: GlobeFile) => {
-      for (const m of markers) { spin.remove(m.root); spin.remove(m.leader); }
+    /** Create markers for new countries and update the rest in place, so new data animates instead of rebuilding. */
+    const syncMarkers = (d: GlobeFile) => {
       const md = markerDataFrom(d);
       const maxAll = Math.max(...md.map((m) => m.all.volume24hUsd));
-      markers = md.map((m) => Object.assign(makeMarker(m, maxAll, mats), { ccn3: m.ccn3 }));
-      for (const m of markers) { spin.add(m.root); spin.add(m.leader); }
+      const gone = new Map(markers.map((m) => [m.code, m]));
+      for (const x of md) {
+        const m = gone.get(x.code);
+        if (m) {
+          gone.delete(x.code);
+          m.all = x.all;
+          m.byCategory = x.byCategory;
+          continue;
+        }
+        const added = Object.assign(makeMarker(x, maxAll, mats), { ccn3: x.ccn3 });
+        if (builtFrom) added.show = 0; // fade in
+        markers.push(added);
+        spin.add(added.root);
+        spin.add(added.leader);
+      }
+      for (const m of gone.values()) { // no events any more: fades out
+        m.all = { ...m.all, events: 0, volume24hUsd: 0 };
+        m.byCategory = {};
+      }
       builtFrom = d;
-      appliedFilter = undefined;
+      appliedFilter = undefined; // re-apply: heights, colours and declutter follow the new numbers
     };
     const applyFilter = (f: MarkerCategory | null) => {
       const views = markers.map((m) => viewFor(m, f));
@@ -524,7 +541,7 @@ export default function Planet({ data, filter, selected, onSelect }: PlanetProps
 
       // Props: data, filter, selection.
       const { data: d, filter: f, selected: sel } = propsRef.current;
-      if (d && d !== builtFrom) buildMarkers(d);
+      if (d && d !== builtFrom) syncMarkers(d);
       if (markers.length && sel !== selectedCode) {
         const m = sel ? markers.find((x) => x.code === sel) : null;
         if (!sel || m) {

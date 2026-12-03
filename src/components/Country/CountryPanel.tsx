@@ -2,9 +2,9 @@
 
 // Country panel (screen "02 Country open"): right side on desktop, bottom sheet on mobile.
 // Header (code badge, name, "N live events · mostly <category>", 24h volume, rank), top markets by 24h volume
-// (up to 8, rows expand to outcomes), "See all N events" (loads /countries/<CODE>.json), prices time, Nearby.
+// (up to 8, rows expand to outcomes), "See all N events" (loads /api/countries/<CODE>), prices time, Nearby.
 // Follows the category filter: list, counts and header numbers are for the chosen category.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { theme, type MarkerCategory } from "@/theme";
 import {
   CATEGORY_NAME, countryCategories, countryStats, distanceKm, formatCount, formatVolume, ordinal, toMarkerCategory,
@@ -13,11 +13,48 @@ import {
 import { ANCHOR_OVERRIDES } from "@/components/Planet/anchors";
 import MarketRow from "./MarketRow";
 import { useCountryFile } from "./useCountryFile";
+import { useLivePrices } from "./useLivePrices";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
 const FIGTREE = "var(--font-figtree), sans-serif";
 const TOP_ROWS = 8;
 const NEARBY = 4;
+
+// Mobile bottom sheet height, as a share of the screen. The handle drags or taps between the two.
+const SHEET_LOW = 58;
+const SHEET_HIGH = 88;
+const SHEET_DRAG_PX = 40;
+
+function useSheet() {
+  const [high, setHigh] = useState(false);
+  const [dragged, setDragged] = useState<number | null>(null); // height while dragging, in % of the screen
+  const drag = useRef({ y: 0, moved: false, active: false });
+  const base = high ? SHEET_HIGH : SHEET_LOW;
+  const handle = {
+    "aria-expanded": high,
+    "aria-label": high ? "Make the panel smaller" : "Make the panel taller",
+    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = { y: e.clientY, moved: false, active: true };
+    },
+    onPointerMove: (e: PointerEvent<HTMLButtonElement>) => {
+      const dy = e.clientY - drag.current.y;
+      if (!drag.current.active || (!drag.current.moved && Math.abs(dy) < 5)) return;
+      drag.current.moved = true;
+      setDragged(Math.min(SHEET_HIGH, Math.max(SHEET_LOW, base - (dy / window.innerHeight) * 100)));
+    },
+    onPointerUp: (e: PointerEvent<HTMLButtonElement>) => {
+      const dy = e.clientY - drag.current.y;
+      if (drag.current.moved && Math.abs(dy) > SHEET_DRAG_PX) setHigh(dy < 0);
+      drag.current.active = false;
+      setDragged(null);
+    },
+    onPointerCancel: () => { drag.current.active = false; setDragged(null); },
+    // A drag also ends in a click; only a real tap (or the keyboard, detail 0) toggles.
+    onClick: (e: { detail: number }) => { if (!drag.current.moved || e.detail === 0) setHigh((h) => !h); },
+  };
+  return { height: `${dragged ?? base}dvh`, dragging: dragged !== null, handle };
+}
 
 const anchorOf = (c: { code: string; lat: number; lng: number }) => ANCHOR_OVERRIDES[c.code] ?? { lat: c.lat, lng: c.lng };
 
@@ -49,9 +86,12 @@ export default function CountryPanel({
   const [expanded, setExpanded] = useState<string | null>(null);
   useEffect(() => { setShowAll(false); setExpanded(null); }, [code, filter]);
 
+  const sheet = useSheet();
+  const live = useLivePrices(code, filter);
+
   const stats = countryStats(data, code, filter);
   const needFile = showAll || filter !== null;
-  const { file, error } = useCountryFile(code, needFile);
+  const { file, error } = useCountryFile(code, needFile, data.pulledAt);
 
   // All events in the current view (null until the country file has loaded, when it is needed).
   const events: GlobeEvent[] | null = useMemo(() => {
@@ -59,7 +99,13 @@ export default function CountryPanel({
     if (!file) return null;
     return filter ? file.events.filter((e) => toMarkerCategory(e.category) === filter) : file.events;
   }, [filter, showAll, file, country]);
-  const rows = events ? (showAll ? events : events.slice(0, TOP_ROWS)) : null;
+  // Live prices replace the ones from the last refresh when they are newer.
+  const rows = events
+    ? (showAll ? events : events.slice(0, TOP_ROWS)).map((e) => {
+        const l = live.get(e.eventId);
+        return l && l.fetchedAt > e.fetchedAt ? { ...e, ...l } : e;
+      })
+    : null;
 
   const nearby = useMemo(() => {
     const me = anchorOf(country);
@@ -71,7 +117,9 @@ export default function CountryPanel({
       .map((x) => x.c);
   }, [data, code, country, filter]);
 
-  const updated = new Date(data.generatedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  // The oldest fetch time among the prices on show, so the line never claims more than is true.
+  const pricesAt = rows?.length ? rows.reduce((min, e) => (e.fetchedAt < min ? e.fetchedAt : min), rows[0].fetchedAt) : data.pulledAt;
+  const updated = new Date(pricesAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   const catLabel = filter ? CATEGORY_NAME[filter].toLowerCase() : null;
   const s = theme.surface;
 
@@ -79,9 +127,18 @@ export default function CountryPanel({
     <aside
       data-testid="country-panel"
       aria-label={`${country.name} markets`}
-      className="pointer-events-auto fixed inset-x-0 bottom-0 z-[4] flex h-[58vh] flex-col gap-4 rounded-t-[28px] p-5 pb-[calc(env(safe-area-inset-bottom)+16px)] motion-safe:animate-[sheet-in_.3s_ease-out] sm:inset-x-auto sm:bottom-8 sm:right-6 sm:top-6 sm:h-auto sm:w-[440px] sm:gap-5 sm:rounded-[28px] sm:p-7 sm:motion-safe:animate-[panel-in_.3s_ease-out]"
-      style={{ background: s.panel, color: theme.text.ink, boxShadow: `0 8px 0 ${s.panelShadow}`, fontFamily: FIGTREE }}
+      className="pointer-events-auto fixed inset-x-0 bottom-0 z-[4] flex h-[var(--sheet)] flex-col gap-4 rounded-t-[28px] p-5 pb-[calc(env(safe-area-inset-bottom)+16px)] motion-safe:animate-[sheet-in_.3s_ease-out] sm:inset-x-auto sm:bottom-8 sm:right-6 sm:top-6 sm:h-auto sm:w-[440px] sm:gap-5 sm:rounded-[28px] sm:p-7 sm:motion-safe:animate-[panel-in_.3s_ease-out]"
+      style={{
+        ["--sheet" as string]: sheet.height,
+        transition: sheet.dragging ? "none" : "height .28s ease-out",
+        background: s.panel, color: theme.text.ink, boxShadow: `0 8px 0 ${s.panelShadow}`, fontFamily: FIGTREE,
+      }}
     >
+      {/* Mobile drag handle */}
+      <button type="button" data-testid="sheet-handle" className="-mb-3 -mt-5 flex h-8 w-full flex-none cursor-grab touch-none items-center justify-center sm:hidden" {...sheet.handle}>
+        <span className="h-[5px] w-11 rounded-full opacity-40" style={{ background: theme.text.inkQuiet }} />
+      </button>
+
       {/* Header */}
       <div className="flex items-center" style={{ gap: 14 }}>
         <div
