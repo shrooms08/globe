@@ -4,19 +4,23 @@
 // Header (code badge, name, "N live events · mostly <category>", 24h volume, rank), top markets by 24h volume
 // (up to 8, rows expand to outcomes), "See all N events" (loads /api/countries/<CODE>), prices time, Nearby.
 // Follows the category filter: list, counts and header numbers are for the chosen category.
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { theme, type MarkerCategory } from "@/theme";
 import {
   CATEGORY_NAME, countryCategories, countryStats, distanceKm, formatCount, formatVolume, ordinal, toMarkerCategory,
-  type GlobeEvent, type GlobeFile,
+  type GlobeEvent, type GlobeFile, type GlobeMarket,
 } from "@/lib/globe-data";
 import { ANCHOR_OVERRIDES } from "@/components/Planet/anchors";
+import type { Side } from "@/lib/trade";
+import type { WalletState } from "@/components/Wallet/useWallet";
 import MarketRow from "./MarketRow";
 import { useCountryFile } from "./useCountryFile";
 import { useLivePrices } from "./useLivePrices";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
 const FIGTREE = "var(--font-figtree), sans-serif";
+const TradePanel = dynamic(() => import("@/components/Trade/TradePanel"), { ssr: false });
 const TOP_ROWS = 8;
 const NEARBY = 4;
 
@@ -53,7 +57,7 @@ function useSheet() {
     // A drag also ends in a click; only a real tap (or the keyboard, detail 0) toggles.
     onClick: (e: { detail: number }) => { if (!drag.current.moved || e.detail === 0) setHigh((h) => !h); },
   };
-  return { height: `${dragged ?? base}dvh`, dragging: dragged !== null, handle };
+  return { expand: () => setHigh(true), height: `${dragged ?? base}dvh`, dragging: dragged !== null, handle };
 }
 
 const anchorOf = (c: { code: string; lat: number; lng: number }) => ANCHOR_OVERRIDES[c.code] ?? { lat: c.lat, lng: c.lng };
@@ -72,12 +76,14 @@ export default function CountryPanel({
   data,
   code,
   filter,
+  wallet,
   onClose,
   onSelect,
 }: {
   data: GlobeFile;
   code: string;
   filter: MarkerCategory | null;
+  wallet: WalletState;
   onClose: () => void;
   onSelect: (code: string) => void;
 }) {
@@ -87,7 +93,9 @@ export default function CountryPanel({
   useEffect(() => { setShowAll(false); setExpanded(null); }, [code, filter]);
 
   const sheet = useSheet();
-  const live = useLivePrices(code, filter);
+  const [trade, setTrade] = useState<{ event: GlobeEvent; market: GlobeMarket; side: Side } | null>(null);
+  useEffect(() => setTrade(null), [code]);
+  const live = useLivePrices(code, filter, trade?.event.eventId ?? null);
 
   const stats = countryStats(data, code, filter);
   const needFile = showAll || filter !== null;
@@ -123,6 +131,11 @@ export default function CountryPanel({
   const catLabel = filter ? CATEGORY_NAME[filter].toLowerCase() : null;
   const s = theme.surface;
 
+  // The market being traded, at its newest price. Closed only when the full list of open outcomes no longer has it.
+  const tradeLive = trade && live.get(trade.event.eventId);
+  const tradeMarket = trade && (tradeLive?.markets.find((m) => m.marketId === trade.market.marketId) ?? trade.market);
+  const tradeClosed = !!tradeLive && tradeLive.markets.length === tradeLive.openMarkets && !tradeLive.markets.some((m) => m.marketId === trade.market.marketId);
+
   return (
     <aside
       data-testid="country-panel"
@@ -139,6 +152,10 @@ export default function CountryPanel({
         <span className="h-[5px] w-11 rounded-full opacity-40" style={{ background: theme.text.inkQuiet }} />
       </button>
 
+      {trade && tradeMarket ? (
+        <TradePanel country={country.name} event={trade.event} market={tradeMarket} closed={tradeClosed} side={trade.side} wallet={wallet} onBack={() => setTrade(null)} />
+      ) : (
+      <>
       {/* Header */}
       <div className="flex items-center" style={{ gap: 14 }}>
         <div
@@ -222,6 +239,7 @@ export default function CountryPanel({
                   event={e}
                   expanded={expanded === e.eventId}
                   onToggle={() => setExpanded((x) => (x === e.eventId ? null : e.eventId))}
+                  onBuy={(market, side) => { setTrade({ event: e, market, side }); sheet.expand(); }}
                 />
               ))
             )}
@@ -271,6 +289,8 @@ export default function CountryPanel({
           </div>
         )}
       </div>
+      </>
+      )}
     </aside>
   );
 }

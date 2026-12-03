@@ -3,6 +3,7 @@
 //   GET /events?provider=<p>&category=all&includeMarkets=true&start=<s>&end=<e>   100 events per page max,
 //       `end` exclusive, response { data, pagination: { start, end, hasNext } }
 //   GET /events/<id>?includeMarkets=true   one event with every market's current price, in one request
+//   POST /orders   builds an unsigned order (src/server/order-preview.ts)
 //
 // The API key is read from the environment here and only ever sent as the x-api-key header. Errors carry
 // path, status and body, never headers.
@@ -16,9 +17,11 @@ const MAX_TRANSIENT_RETRIES = 3; // 5xx, timeouts, dropped connections
 const MAX_LIVE_STREAK = 4;
 const PAGE_SIZE = 100;
 
-type Priority = "live" | "refresh";
+/** Order previews first (a player is waiting), then live prices, then refresh pages. */
+type Priority = "order" | "live" | "refresh";
 type Job = {
   path: string;
+  body?: string; // JSON: sent as a POST
   priority: Priority;
   timeoutMs: number;
   n429: number;
@@ -27,8 +30,15 @@ type Job = {
   reject: (e: Error) => void;
 };
 
+export class JupiterError extends Error {
+  constructor(message: string, readonly status: number | null, readonly body = "") {
+    super(message);
+  }
+}
+
 function createQueue() {
-  const waiting: Record<Priority, Job[]> = { live: [], refresh: [] };
+  const waiting: Record<Priority, Job[]> = { order: [], live: [], refresh: [] };
+  const total = () => waiting.order.length + waiting.live.length + waiting.refresh.length;
   const stats = { requests: 0, http429: 0, transient: 0 };
   let lastStart = 0;
   let pausedUntil = 0;
@@ -36,13 +46,14 @@ function createQueue() {
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   const next = (): Job | undefined => {
+    if (waiting.order.length) return waiting.order.shift();
     const refreshTurn = waiting.refresh.length > 0 && (waiting.live.length === 0 || liveStreak >= MAX_LIVE_STREAK);
     liveStreak = refreshTurn ? 0 : liveStreak + 1;
     return (refreshTurn ? waiting.refresh : waiting.live).shift();
   };
 
   const pump = () => {
-    if (timer || waiting.live.length + waiting.refresh.length === 0) return;
+    if (timer || total() === 0) return;
     const at = Math.max(lastStart + MIN_SPACING_MS, pausedUntil);
     timer = setTimeout(() => {
       timer = null;
@@ -68,39 +79,46 @@ function createQueue() {
     const key = process.env.JUPITER_API_KEY;
     if (!key) return job.reject(new Error("JUPITER_API_KEY is not set on the server"));
     stats.requests++;
+    const order = job.priority === "order"; // someone is watching: fail fast and let them retry
     let failure: string;
+    let status: number | null = null;
+    let body = "";
     try {
       const res = await fetch(`${BASE_URL}${job.path}`, {
-        headers: { "x-api-key": key, accept: "application/json" },
+        method: job.body ? "POST" : "GET",
+        body: job.body,
+        headers: { "x-api-key": key, accept: "application/json", ...(job.body ? { "content-type": "application/json" } : {}) },
         signal: AbortSignal.timeout(job.timeoutMs),
         cache: "no-store",
       });
       if (res.ok) return job.resolve(await res.json());
-      const body = (await res.text()).slice(0, 500);
-      failure = `GET ${job.path} failed: HTTP ${res.status}\n${body}`;
+      status = res.status;
+      body = (await res.text()).slice(0, 500);
+      failure = `${job.body ? "POST" : "GET"} ${job.path} failed: HTTP ${res.status}\n${body}`;
       if (res.status === 429) {
         stats.http429++;
         const reset = Number(res.headers.get("x-ratelimit-reset"));
         pausedUntil = Math.max(pausedUntil, reset ? reset * 1000 + 250 : Date.now() + 2000);
         console.warn(`[jupiter] HTTP 429 on ${job.path}; queue paused ${Math.max(0, pausedUntil - Date.now())} ms`);
-        if (job.n429++ < MAX_429_RETRIES) return retry(job);
-        return job.reject(new Error(failure));
+        if (job.n429++ < (order ? 1 : MAX_429_RETRIES)) return retry(job);
+        return job.reject(new JupiterError(failure, status, body));
       }
-      if (res.status < 500) return job.reject(new Error(failure));
+      if (res.status < 500) return job.reject(new JupiterError(failure, status, body));
     } catch (err) {
       failure = `GET ${job.path} failed: ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`;
     }
     stats.transient++;
-    if (job.nTransient++ < MAX_TRANSIENT_RETRIES) return retry(job, 2000 * 2 ** (job.nTransient - 1));
-    job.reject(new Error(failure));
+    if (job.nTransient++ < (order ? 0 : MAX_TRANSIENT_RETRIES)) return retry(job, 2000 * 2 ** (job.nTransient - 1));
+    job.reject(new JupiterError(failure, status, body));
   };
 
   return {
     stats,
-    waitingLive: () => waiting.live.length,
-    get: (path: string, priority: Priority, timeoutMs: number) =>
+    waiting: (priority: Priority) => waiting[priority].length,
+    /** GET, or POST when a body is given. */
+    get: (path: string, priority: Priority, timeoutMs: number, body?: unknown) =>
       new Promise<any>((resolve, reject) => {
-        waiting[priority].push({ path, priority, timeoutMs, n429: 0, nTransient: 0, resolve, reject });
+        waiting[priority].push({ path, body: body === undefined ? undefined : JSON.stringify(body), priority, timeoutMs, n429: 0, nTransient: 0, resolve, reject });
         pump();
       }),
   };
@@ -116,7 +134,11 @@ export const isOpenEvent = (ev: any) => (ev.markets ?? []).some((m: any) => m.st
 export const fetchEvent = (eventId: string) =>
   jupiterQueue.get(`/events/${encodeURIComponent(eventId)}?includeMarkets=true`, "live", 20_000);
 
-export const fetchTradingStatus = () => jupiterQueue.get("/trading-status", "refresh", 20_000);
+export const fetchTradingStatus = (priority: Priority = "refresh") =>
+  jupiterQueue.get("/trading-status", priority, 12_000) as Promise<{ trading_active: boolean }>;
+
+/** Build an unsigned order. The response includes a transaction: callers must not log, store or forward it. */
+export const buildOrder = (order: Record<string, unknown>) => jupiterQueue.get("/orders", "order", 14_000, order);
 
 export type EventPage = { events: any[]; fetchedAt: string };
 export type PullSummary = { pages: number; fetched: number; duplicates: number; stopReason: string; capHit: boolean };

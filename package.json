@@ -29,6 +29,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "@wallet-standard/core": "^1.1.2",
     "next": "^16.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

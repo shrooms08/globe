@@ -53,6 +53,7 @@ export const theme = {
     no: "#A92E33", // on noPill (app addition: the design shows no NO price pill; uses the Buy NO edge colour)
     noPill: "#FBE4E3", // app addition, light tint of Buy NO
     link: "#2B5BD7", // on panels
+    info: "#2B3576", // on surface.info
   },
   surface: {
     panel: "#FFF8EE", // side panel, labels
@@ -72,6 +73,9 @@ export const theme = {
     buyNo: "#E5484D",
     buyNoEdge: "#A92E33",
     buyNoOutline: "#C2343A",
+    noBorder: "#F0D6D3", // border of the unselected Buy NO button (03 Trade)
+    info: "#E9EEFF", // notes on the trade panel (03 Trade)
+    avatarEdge: "#6D4FE0", // lower edge of the connected wallet's dot (03 Trade)
     live: "#3BE38A", // counter dot
     liveRing: "#1D4F57", // ring around the live dot (01 Home counter)
     counterSeparator: "#4A5BA8", // small dots between counter items (01 Home counter)

@@ -15,7 +15,7 @@ const state = (shared.__globeRefresher ??= { started: false, smallPulls: 0 });
 
 const intervalMs = () => {
   const n = Number(process.env.REFRESH_MINUTES);
-  return (n > 0 ? n : 10) * 60_000;
+  return Math.min((n > 0 ? n : 10) * 60_000, 2 ** 31 - 1); // longest delay a timer accepts
 };
 const breathe = () => new Promise<void>((r) => setImmediate(r));
 

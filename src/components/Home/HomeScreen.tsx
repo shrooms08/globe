@@ -2,16 +2,21 @@
 
 // Home screen around the planet (design screens "01 Home", "01m Home mobile") and the country view
 // ("02 Country open"): wordmark, live counter, hint line and category chips on Home; the country panel,
-// a "Whole world" button and the chips while a country is open. The Connect wallet slot stays empty.
+// a "Whole world" button and the chips while a country is open. Connect wallet sits top right (left of the panel).
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Planet from "@/components/Planet";
 import CountryPanel from "@/components/Country/CountryPanel";
 import { PANEL_SPACE_PX } from "@/components/Planet/layout";
 import { theme, type MarkerCategory } from "@/theme";
 import { toMarkerCategory, totalsFor, type GlobeFile } from "@/lib/globe-data";
+import WalletButton from "@/components/Wallet/WalletButton";
+import { useWallet } from "@/components/Wallet/useWallet";
 import Counter from "./Counter";
 import Chips from "./Chips";
 import { useGlobeData } from "./useGlobeData";
+
+const WalletPicker = dynamic(() => import("@/components/Wallet/WalletPicker"), { ssr: false });
 
 const GABARITO = "var(--font-gabarito), sans-serif";
 const FIGTREE = "var(--font-figtree), sans-serif";
@@ -55,6 +60,7 @@ function WholeWorldButton({ onClick, testId }: { onClick: () => void; testId: st
 
 export default function HomeScreen({ initial }: { initial: GlobeFile }) {
   const { data, reconnecting } = useGlobeData(initial);
+  const wallet = useWallet();
   const [filter, setFilter] = useState<MarkerCategory | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -90,7 +96,7 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
 
       <Planet data={data} filter={filter} selected={selected} onSelect={setSelected} />
 
-      {/* Top: wordmark (left), counter (Home only), empty wallet slot (right). On mobile in a country the
+      {/* Top: wordmark (left), counter (Home only), room for the wallet button (right). On mobile in a country the
           wordmark gives way to the Whole world button. */}
       <div className="pointer-events-none absolute inset-x-[22px] top-[calc(env(safe-area-inset-top)+14px)] z-[3] flex flex-col items-start gap-5 sm:inset-x-9 sm:top-7 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:gap-0">
         <div className={open ? "hidden sm:block" : ""}>
@@ -109,6 +115,15 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
         </div>
         <div aria-hidden="true" className="hidden sm:block" />
       </div>
+
+      {/* Wallet: top right, or left of the panel while a country is open on desktop (screen 02). */}
+      <div
+        className="absolute right-[22px] top-[calc(env(safe-area-inset-top)+14px)] z-[3] sm:right-[var(--wallet-right)] sm:top-7"
+        style={{ ["--wallet-right" as string]: `${open ? PANEL_SPACE_PX + 12 : 36}px` }}
+      >
+        <WalletButton wallet={wallet} />
+      </div>
+      {wallet.picking && <WalletPicker wallet={wallet} />}
 
       {reconnecting && (
         <div
@@ -134,7 +149,7 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
             </div>
             {chips("min-w-0 flex-1 px-4 sm:px-0")}
           </div>
-          <CountryPanel data={data} code={selected} filter={filter} onClose={goHome} onSelect={setSelected} />
+          <CountryPanel data={data} code={selected} filter={filter} wallet={wallet} onClose={goHome} onSelect={setSelected} />
         </>
       ) : (
         /* Home bottom: hint line and category chips. */

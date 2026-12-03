@@ -2,19 +2,18 @@
 
 // One market row (screen 02): category icon tile, event title, "$X · 24h", YES price pill in cents.
 // Several open markets: the leading outcome's name is shown and the pill is its YES price.
-// Clicking expands the row to list up to 3 outcomes with YES and NO prices (no Buy buttons yet).
+// Clicking expands the row to list up to 3 outcomes, each with Buy YES and Buy NO.
 import { useEffect, useRef, useState } from "react";
 import { theme } from "@/theme";
-import { formatCents, formatVolume, toMarkerCategory, type GlobeEvent } from "@/lib/globe-data";
+import { formatCents, formatVolume, toMarkerCategory, type GlobeEvent, type GlobeMarket } from "@/lib/globe-data";
+import type { Side } from "@/lib/trade";
 import { CATEGORY_ICON } from "@/components/Home/icons";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
 const FIGTREE = "var(--font-figtree), sans-serif";
 
-function Pill({ label, price, kind, small }: { label: string; price: string; kind: "yes" | "no"; small?: boolean }) {
-  const bg = kind === "yes" ? theme.text.yesPill : theme.text.noPill;
-  const fg = kind === "yes" ? theme.text.yes : theme.text.no;
-  // Brief highlight when the price changes: a new key restarts the CSS animation.
+/** Counts price changes. Used as a key, a new count restarts the highlight animation. */
+function useChanges(price: string) {
   const last = useRef(price);
   const [changes, setChanges] = useState(0);
   useEffect(() => {
@@ -22,19 +21,51 @@ function Pill({ label, price, kind, small }: { label: string; price: string; kin
     last.current = price;
     setChanges((n) => n + 1);
   }, [price]);
+  return changes;
+}
+
+function BuyButton({ side, price, onClick }: { side: Side; price: number | null; onClick: () => void }) {
+  const text = formatCents(price);
+  const changes = useChanges(text);
+  const s = theme.surface;
+  const look = side === "yes"
+    ? { background: s.buyYes, color: theme.text.onDark, borderColor: s.buyYes }
+    : { background: s.card, color: s.buyNoOutline, borderColor: s.noBorder };
+  return (
+    <button
+      type="button"
+      data-testid={`buy-${side}`}
+      onClick={onClick}
+      disabled={!price}
+      className="h-11 cursor-pointer rounded-full border-2 text-sm font-bold tabular-nums disabled:opacity-50"
+      style={{ ...look, fontFamily: FIGTREE }}
+    >
+      <span key={changes} className={`rounded-full px-1.5 py-0.5 ${changes ? "price-changed" : ""}`} style={{ ["--flash" as string]: look.color }}>
+        Buy {side.toUpperCase()} {text}
+      </span>
+    </button>
+  );
+}
+
+function Pill({ price }: { price: string }) {
+  const bg = theme.text.yesPill;
+  const fg = theme.text.yes;
+  const changes = useChanges(price);
   return (
     <div
       key={changes}
       className={`flex flex-col items-center ${changes ? "price-changed" : ""}`}
-      style={{ ["--flash" as string]: fg, gap: 3, minWidth: small ? 46 : 56, padding: small ? "5px 6px" : "8px 8px", borderRadius: small ? 11 : 14, background: bg }}
+      style={{ ["--flash" as string]: fg, gap: 3, minWidth: 56, padding: "8px 8px", borderRadius: 14, background: bg }}
     >
-      <span style={{ font: `700 ${small ? 10 : 11}px ${FIGTREE}`, color: fg, letterSpacing: "0.05em" }}>{label}</span>
-      <span style={{ font: `800 ${small ? 16 : 20}px/1 ${GABARITO}`, color: fg }}>{price}</span>
+      <span style={{ font: `700 11px ${FIGTREE}`, color: fg, letterSpacing: "0.05em" }}>YES</span>
+      <span style={{ font: `800 20px/1 ${GABARITO}`, color: fg }}>{price}</span>
     </div>
   );
 }
 
-export default function MarketRow({ event, expanded, onToggle }: { event: GlobeEvent; expanded: boolean; onToggle: () => void }) {
+export default function MarketRow({ event, expanded, onToggle, onBuy }: {
+  event: GlobeEvent; expanded: boolean; onToggle: () => void; onBuy: (market: GlobeMarket, side: Side) => void;
+}) {
   const cat = toMarkerCategory(event.category);
   const lead = event.markets[0];
   const several = event.openMarkets > 1;
@@ -67,16 +98,16 @@ export default function MarketRow({ event, expanded, onToggle }: { event: GlobeE
             {formatVolume(event.volume24hUsd)} · 24h{several ? ` · ${event.openMarkets} outcomes` : ""}
           </span>
         </div>
-        {lead ? <Pill label="YES" price={formatCents(lead.yesPriceUsd)} kind="yes" /> : <span style={{ font: `600 13px ${FIGTREE}`, color: theme.text.inkQuiet }}>Closed</span>}
+        {lead ? <Pill price={formatCents(lead.yesPriceUsd)} /> : <span style={{ font: `600 13px ${FIGTREE}`, color: theme.text.inkQuiet }}>Closed</span>}
       </button>
       {expanded && (
-        <div data-testid="outcomes" className="flex flex-col" style={{ gap: 8, padding: "0 12px 12px 68px" }}>
+        <div data-testid="outcomes" className="flex flex-col" style={{ gap: 8, padding: "0 12px 12px 14px" }}>
           {event.markets.slice(0, 3).map((m) => (
-            <div key={m.marketId} className="flex items-center justify-between" style={{ gap: 10, borderTop: `1.5px solid ${s.hairline}`, paddingTop: 8 }}>
-              <span className="min-w-0 flex-1" style={{ font: `600 13px/1.3 ${FIGTREE}`, color: theme.text.ink }}>{m.title}</span>
-              <div className="flex flex-none" style={{ gap: 6 }}>
-                <Pill label="YES" price={formatCents(m.yesPriceUsd)} kind="yes" small />
-                <Pill label="NO" price={formatCents(m.noPriceUsd)} kind="no" small />
+            <div key={m.marketId} className="flex flex-col" style={{ gap: 8, borderTop: `1.5px solid ${s.hairline}`, paddingTop: 8 }}>
+              <span style={{ font: `600 13px/1.3 ${FIGTREE}`, color: theme.text.ink }}>{m.title}</span>
+              <div className="grid grid-cols-2" style={{ gap: 8 }}>
+                <BuyButton side="yes" price={m.yesPriceUsd} onClick={() => onBuy(m, "yes")} />
+                <BuyButton side="no" price={m.noPriceUsd} onClick={() => onBuy(m, "no")} />
               </div>
             </div>
           ))}
