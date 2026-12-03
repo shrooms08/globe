@@ -5,11 +5,11 @@
 // (up to 8, rows expand to outcomes), "See all N events" (loads /api/countries/<CODE>), prices time, Nearby.
 // Follows the category filter: list, counts and header numbers are for the chosen category.
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { theme, type MarkerCategory } from "@/theme";
 import {
   CATEGORY_NAME, countryCategories, countryStats, distanceKm, formatCount, formatVolume, ordinal, toMarkerCategory,
-  type GlobeEvent, type GlobeFile, type GlobeMarket,
+  type GlobeEvent, type GlobeFile, type GlobeMarket, type Mover,
 } from "@/lib/globe-data";
 import { ANCHOR_OVERRIDES } from "@/components/Planet/anchors";
 import type { Side } from "@/lib/trade";
@@ -58,7 +58,8 @@ function useSheet() {
     // A drag also ends in a click; only a real tap (or the keyboard, detail 0) toggles.
     onClick: (e: { detail: number }) => { if (!drag.current.moved || e.detail === 0) setHigh((h) => !h); },
   };
-  return { expand: () => setHigh(true), height: `${dragged ?? base}dvh`, dragging: dragged !== null, handle };
+  const expand = useCallback(() => setHigh(true), []);
+  return { expand, height: `${dragged ?? base}dvh`, dragging: dragged !== null, handle };
 }
 
 const anchorOf = (c: { code: string; lat: number; lng: number }) => ANCHOR_OVERRIDES[c.code] ?? { lat: c.lat, lng: c.lng };
@@ -79,6 +80,8 @@ export default function CountryPanel({
   filter,
   wallet,
   order,
+  canTrade,
+  focus,
   onClose,
   onSelect,
 }: {
@@ -87,13 +90,22 @@ export default function CountryPanel({
   filter: MarkerCategory | null;
   wallet: WalletState;
   order: OrderControl;
+  canTrade: boolean;
+  /** Open on this outcome (tapped in "What moved"). */
+  focus: Mover | null;
   onClose: () => void;
   onSelect: (code: string) => void;
 }) {
   const country = data.countries.find((c) => c.code === code)!;
   const [showAll, setShowAll] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
-  useEffect(() => { setShowAll(false); setExpanded(null); }, [code, filter]);
+  const view = useRef(`${code} ${filter}`);
+  useEffect(() => {
+    if (view.current === `${code} ${filter}`) return; // only when it changes: a tapped outcome may be open already
+    view.current = `${code} ${filter}`;
+    setShowAll(false);
+    setExpanded(null);
+  }, [code, filter]);
 
   const sheet = useSheet();
   const [trade, setTrade] = useState<{ event: GlobeEvent; market: GlobeMarket; side: Side } | null>(null);
@@ -110,6 +122,17 @@ export default function CountryPanel({
     if (!file) return null;
     return filter ? file.events.filter((e) => toMarkerCategory(e.category) === filter) : file.events;
   }, [filter, showAll, file, country]);
+  // Expand the tapped outcome's market once its list is here; outside the top markets it is under "See all".
+  const { expand } = sheet;
+  const focused = useRef<Mover | null>(null);
+  useEffect(() => {
+    if (!focus || !events || focused.current === focus) return;
+    if (!events.slice(0, TOP_ROWS).some((e) => e.eventId === focus.eventId)) setShowAll(true);
+    setExpanded(focus.eventId);
+    expand();
+    focused.current = focus;
+  }, [focus, events, expand]);
+
   // Live prices replace the ones from the last refresh, unless a refresh has overtaken them.
   const rows = events
     ? (showAll ? events : events.slice(0, TOP_ROWS)).map((e) => {
@@ -156,7 +179,7 @@ export default function CountryPanel({
       </button>
 
       {trade && tradeMarket ? (
-        <TradePanel country={country.name} event={trade.event} market={tradeMarket} closed={tradeClosed} side={trade.side} wallet={wallet} order={order} onBack={() => setTrade(null)} />
+        <TradePanel country={country.name} event={trade.event} market={tradeMarket} closed={tradeClosed} side={trade.side} wallet={wallet} order={order} canTrade={canTrade} onBack={() => setTrade(null)} />
       ) : (
       <>
       {/* Header */}
@@ -241,6 +264,7 @@ export default function CountryPanel({
                   key={e.eventId}
                   event={e}
                   expanded={expanded === e.eventId}
+                  spotlight={focus?.eventId === e.eventId ? focus.marketId : null}
                   onToggle={() => {
                     if (expanded !== e.eventId && e.openMarkets > 1) sheet.expand(); // room to scroll the outcomes
                     setExpanded(expanded === e.eventId ? null : e.eventId);

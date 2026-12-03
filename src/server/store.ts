@@ -19,7 +19,7 @@ const shared = globalThis as typeof globalThis & { __globeStore?: Store };
 const store = (shared.__globeStore ??= { data: null, loading: null, refreshing: false });
 
 const root = () => path.resolve(/*turbopackIgnore: true*/ process.cwd());
-const dataDir = () => path.resolve(/*turbopackIgnore: true*/ root(), process.env.DATA_DIR || "data/live");
+export const dataDir = () => path.resolve(/*turbopackIgnore: true*/ root(), process.env.DATA_DIR || "data/live");
 const readJson = async (file: string) => JSON.parse(await readFile(/*turbopackIgnore: true*/ file, "utf8"));
 
 async function load(): Promise<StoreData> {

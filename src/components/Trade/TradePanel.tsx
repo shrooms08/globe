@@ -31,7 +31,7 @@ function Line({ label, value, strong }: { label: string; value: string; strong?:
 }
 
 export default function TradePanel({
-  country, event, market, closed, side: firstSide, wallet, order, onBack,
+  country, event, market, closed, side: firstSide, wallet, order, canTrade, onBack,
 }: {
   country: string;
   event: GlobeEvent;
@@ -40,6 +40,7 @@ export default function TradePanel({
   side: Side;
   wallet: WalletState;
   order: OrderControl;
+  canTrade: boolean;
   onBack: () => void;
 }) {
   const [side, setSide] = useState(firstSide);
@@ -185,6 +186,7 @@ export default function TradePanel({
   const slow = loading && elapsed >= OFFER_RETRY_MS;
   const message = closed
     ? "This market has closed, so it can't be traded any more."
+    : !canTrade ? "Orders aren't available from your location, but everything else works."
     : phase.at === "form" ? phase.message ?? stopped
     : slow ? "This is taking longer than usual." : elapsed >= STILL_WORKING_MS ? "Still working…" : undefined;
   const label = slow ? "Try again" : loading ? "Getting your preview…" : wallet.address ? "Review order" : "Connect wallet to continue";
@@ -241,7 +243,7 @@ export default function TradePanel({
       </div>
       {message && <p role="status" data-testid="trade-message" className="flex-none rounded-2xl px-3.5 py-3 text-sm font-medium" style={info}>{message}</p>}
       <div className="mt-auto flex-none pt-1">
-        <button type="button" data-testid="trade-submit" onClick={review} disabled={closed || (loading && !slow) || (wallet.address !== null && (!enough || !price))} className={primary} style={buy}>{label}</button>
+        <button type="button" data-testid="trade-submit" onClick={review} disabled={closed || !canTrade || (loading && !slow) || (wallet.address !== null && (!enough || !price))} className={primary} style={buy}>{label}</button>
       </div>
     </div>
   );

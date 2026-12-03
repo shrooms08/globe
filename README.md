@@ -29,7 +29,7 @@ Run one instance only: the market data and the order checks live in the server's
 | `SOLANA_RPC_URL` | Solana RPC for balances and order status. Default: the public mainnet RPC. |
 | `REFRESH_MINUTES` | Minutes between data refreshes. Default: 10. |
 | `CLIENT_IP_HEADER` | Request header that holds the visitor's IP. Default: `x-real-ip`. |
-| `DATA_DIR` | Where the saved copy of the live data is kept. Default: `data/live`. |
+| `DATA_DIR` | Where the saved live data and price history are kept. Default: `data/live`. |
 | `GLOBE_UPSTREAM` | Local development only. Reads map data and prices from this deployed site instead of Jupiter. |
 | `NODE_ENV` | `production` turns the location rule on. Set by the start commands. |
 

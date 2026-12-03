@@ -3,6 +3,7 @@
 
 import { buildSnapshot, toGlobeEvent, type GEvent } from "./globe-builder.ts";
 import { isOpenEvent, jupiterQueue, pullEvents, type JupiterError } from "./jupiter.ts";
+import { updateMovers } from "./movers.ts";
 import { getData, isRefreshing, replaceData, setLastRefresh, setRefreshing } from "./store.ts";
 import { UPSTREAM } from "./upstream.ts";
 
@@ -69,6 +70,7 @@ export async function refreshOnce(): Promise<boolean> {
     state.smallPulls = 0;
 
     const { globe, countries } = buildSnapshot(selected, new Date().toISOString());
+    globe.movers = await updateMovers(selected, Date.parse(globe.pulledAt));
     await replaceData({ globe, countries });
     const s = jupiterQueue.stats;
     console.log(

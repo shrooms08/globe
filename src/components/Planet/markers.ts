@@ -229,6 +229,16 @@ export function stepRings(m: Marker, t: number, selected: boolean, period = 2.2)
   });
 }
 
+/** One ripple, p from 0 to 1: both rings run outward once, the second a little behind. */
+export function stepRipple(m: Marker, p: number) {
+  m.rings.forEach((r, j) => {
+    const q = Math.min(1, Math.max(0, p * 1.25 - j * 0.25));
+    r.visible = q > 0 && q < 1;
+    r.scale.setScalar(1 + q * 3.2);
+    r.material.opacity = (1 - q) * 0.9;
+  });
+}
+
 /**
  * Point a marker at a new view (All or a category). Animated by stepMarker.
  * keepVisible: the selected country stays on the planet even when it has nothing in the category.

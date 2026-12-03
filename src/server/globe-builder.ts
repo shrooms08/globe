@@ -13,6 +13,7 @@ import { findPlaces, isMultiLegJupiter, jupiterTagInput, tagEvent, tokenize } fr
 
 const TOP_EVENTS = 8;
 const TOP_MARKETS = 3;
+const MAX_GAP = 50_000; // 5 cents. With nobody selling, an unlikely outcome can be "priced" at 90 cents.
 const WEATHER_TITLE = /^(Highest temperature|Lowest temperature|Precipitation)/;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -131,6 +132,10 @@ export type GEvent = {
   eventId: string; title: string; category: string; volume24hUsd: number; closeTime: string | null;
   markets: GlobeMarket[]; countries: string[]; recategorised: string;
   fetchedAt: string; // when these prices were fetched from Jupiter (ISO)
+  // For "What moved" only (src/server/movers.ts); never published.
+  isLive: boolean;
+  beginsAt: number | null; // a match's start, in ms
+  loose: Set<string>; // outcomes whose buy and sell price are too far apart for the price to mean much
 };
 
 /** Event shape shared by globe.json topEvents (3 markets, the in-play leader first) and countries/<CODE>.json (all open markets). */
@@ -165,6 +170,9 @@ export function toGlobeEvent(ev: any, fetchedAt: string): GEvent | null {
     countries: secondary ? [primary, secondary] : [primary],
     recategorised,
     fetchedAt,
+    isLive: ev.isLive === true,
+    beginsAt: ev.beginAt ? Number(ev.beginAt) * 1000 : null,
+    loose: new Set((ev.markets ?? []).filter((m: any) => !(m.pricing?.buyYesPriceUsd - (m.pricing?.sellYesPriceUsd ?? 0) <= MAX_GAP)).map((m: any) => m.marketId)),
   };
 }
 

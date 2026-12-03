@@ -6,5 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const { globe } = await getData();
-  return Response.json({ ok: true, pulledAt: globe.pulledAt, refreshing: isRefreshing(), lastRefresh: lastRefresh() }, { headers: NO_STORE });
+  const listed = Object.values(globe.movers?.byCategory ?? {}).flat().map((m) => m.marketId);
+  const movers = { windowMinutes: globe.movers?.windowMinutes ?? 0, count: new Set(listed).size };
+  return Response.json({ ok: true, pulledAt: globe.pulledAt, refreshing: isRefreshing(), lastRefresh: lastRefresh(), movers }, { headers: NO_STORE });
 }

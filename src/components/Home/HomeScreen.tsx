@@ -9,13 +9,16 @@ import Planet from "@/components/Planet";
 import CountryPanel from "@/components/Country/CountryPanel";
 import { PANEL_SPACE_PX } from "@/components/Planet/layout";
 import { theme, type MarkerCategory } from "@/theme";
-import { toMarkerCategory, totalsFor, type GlobeFile } from "@/lib/globe-data";
+import { formatCount, toMarkerCategory, totalsFor, type GlobeFile, type Mover } from "@/lib/globe-data";
 import WalletButton from "@/components/Wallet/WalletButton";
 import { useWallet } from "@/components/Wallet/useWallet";
 import { STEP_TEXT, useOrder } from "@/components/Trade/useOrder";
 import Counter from "./Counter";
 import Chips from "./Chips";
 import { useGlobeData } from "./useGlobeData";
+import { useRipples } from "./useRipples";
+import { useWhereAmI } from "./useWhereAmI";
+import WhatMoved from "./WhatMoved";
 
 const WalletPicker = dynamic(() => import("@/components/Wallet/WalletPicker"), { ssr: false });
 
@@ -59,6 +62,9 @@ function WholeWorldButton({ onClick, testId }: { onClick: () => void; testId: st
   );
 }
 
+/** "the United States", "the Netherlands", but "Nigeria". */
+const withThe = (name: string) => (/^(United|European|Netherlands|Philippines|Bahamas|Maldives|Gambia|Dominican Rep|Central African|Republic)|Islands$/.test(name) ? `the ${name}` : name);
+
 export default function HomeScreen({ initial }: { initial: GlobeFile }) {
   const { data, reconnecting } = useGlobeData(initial);
   const wallet = useWallet();
@@ -68,8 +74,13 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
   useEffect(() => { if (fills) reload(); }, [fills, reload]);
   const [filter, setFilter] = useState<MarkerCategory | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [focus, setFocus] = useState<Mover | null>(null); // the outcome to show in the panel, after tapping a mover
+  const where = useWhereAmI();
+  const here = data.countries.find((c) => c.code === where?.country && c.activeEvents > 0);
+  const ripples = useRipples(data, filter ?? "all");
 
-  const goHome = useCallback(() => setSelected(null), []);
+  const select = useCallback((code: string | null) => { setFocus(null); setSelected(code); }, []);
+  const goHome = useCallback(() => select(null), [select]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") goHome(); };
     window.addEventListener("keydown", onKey);
@@ -99,7 +110,7 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
         style={{ background: COUNTRY_GRADIENT, opacity: open ? 1 : 0 }}
       />
 
-      <Planet data={data} filter={filter} selected={selected} onSelect={setSelected} />
+      <Planet data={data} filter={filter} selected={selected} onSelect={select} start={here?.code ?? null} ripples={ripples} />
 
       {/* Top: wordmark (left), counter (Home only), room for the wallet button (right). On mobile in a country the
           wordmark gives way to the Whole world button. */}
@@ -120,6 +131,20 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
         </div>
         <div aria-hidden="true" className="hidden sm:block" />
       </div>
+
+      {/* Where the visitor is: under the counter on mobile, under the wordmark on desktop (clear of the planet). */}
+      {here && !open && !reconnecting && !order.state && (
+        <button
+          type="button"
+          data-testid="you-are-here"
+          onClick={() => select(here.code)}
+          className="absolute left-1/2 top-[calc(env(safe-area-inset-top)+134px)] z-[3] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 cursor-pointer truncate rounded-full px-3.5 py-1.5 text-[13px] sm:left-9 sm:top-[92px] sm:max-w-none sm:translate-x-0 sm:text-sm"
+          style={{ background: theme.surface.chip, border: `1.5px solid ${theme.surface.chipBorder}`, color: theme.text.onDark, fontFamily: FIGTREE, fontWeight: 600 }}
+        >
+          You are in {withThe(here.name)} · {formatCount(here.activeEvents)} live market{here.activeEvents === 1 ? "" : "s"}
+          {where?.tradingAllowed === false && " · browsing only"}
+        </button>
+      )}
 
       {/* Wallet: top right, or left of the panel while a country is open on desktop (screen 02). */}
       <div
@@ -173,16 +198,17 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
             </div>
             {chips("min-w-0 flex-1 px-4 sm:px-0")}
           </div>
-          <CountryPanel data={data} code={selected} filter={filter} wallet={wallet} order={order} onClose={goHome} onSelect={setSelected} />
+          <CountryPanel data={data} code={selected} filter={filter} wallet={wallet} order={order} canTrade={where?.tradingAllowed !== false} focus={focus} onClose={goHome} onSelect={select} />
         </>
       ) : (
-        /* Home bottom: hint line and category chips. */
-        <div className="pointer-events-none absolute inset-x-0 bottom-10 z-[3] flex flex-col items-center gap-3.5 sm:bottom-9 sm:gap-4">
-          <span className="text-[13px] sm:text-sm" style={{ fontFamily: FIGTREE, fontWeight: 600, color: theme.text.onDarkQuiet }}>
+        /* Home bottom: what moved, category chips, and the hint below them, where no marker reaches. */
+        <div className="pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+10px)] z-[3] flex flex-col items-center gap-2.5">
+          <WhatMoved movers={data.movers} group={filter ?? "all"} onPick={(m) => { setFocus(m); setSelected(m.code); }} />
+          {chips()}
+          <span data-testid="hint" className="rounded-full px-3 py-0.5 text-[12px] sm:text-[13px]" style={{ background: theme.background.deepSpace, fontFamily: FIGTREE, fontWeight: 600, color: theme.text.onDarkQuiet }}>
             <span className="sm:hidden">Drag to spin · Tap a marker</span>
             <span className="hidden sm:inline">Drag to spin · Taller markers traded more today</span>
           </span>
-          {chips()}
         </div>
       )}
     </>

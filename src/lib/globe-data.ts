@@ -27,6 +27,23 @@ export type GlobeCountry = {
   byCategory: Record<string, { events: number; volume24hUsd: number }>;
   topEvents: GlobeEvent[];
 };
+/** One outcome whose YES price moved. Prices in dollars; points are cents. */
+export type Mover = {
+  code: string;
+  name: string;
+  eventId: string;
+  eventTitle: string;
+  marketId: string;
+  outcomeTitle: string;
+  priceThen: number;
+  /** At the refresh before this one; null when it had no reliable price. */
+  priceBefore: number | null;
+  priceNow: number;
+  points: number;
+};
+/** The biggest movers, largest first, at most one per country. windowMinutes: how far back the prices go. */
+export type Movers = { windowMinutes: number; byCategory: Record<MarkerCategory | "all", Mover[]> };
+
 export type GlobeFile = {
   generatedAt: string;
   /** When the pull behind this data finished (ISO). */
@@ -41,6 +58,8 @@ export type GlobeFile = {
   };
   categories: string[];
   countries: GlobeCountry[];
+  /** Set by the live server only. */
+  movers?: Movers;
 };
 
 /** public/countries/<CODE>.json: every active event of one country, all open markets, by 24h volume. */

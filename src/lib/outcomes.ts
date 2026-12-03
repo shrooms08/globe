@@ -5,10 +5,11 @@
 import type { GlobeMarket } from "./globe-data.ts";
 
 /** YES from 2 to 98 cents, as shown on screen. Anything else is nearly settled. */
-export const inPlay = (m: GlobeMarket) => {
-  const cents = Math.round(m.yesPriceUsd * 100);
+export const inPlayPrice = (usd: number) => {
+  const cents = Math.round(usd * 100);
   return cents >= 2 && cents <= 98;
 };
+export const inPlay = (m: GlobeMarket) => inPlayPrice(m.yesPriceUsd);
 /** In-play outcomes before nearly settled ones; the order within each group stays. */
 export const inPlayFirst = (markets: GlobeMarket[]) => [...markets.filter(inPlay), ...markets.filter((m) => !inPlay(m))];
 

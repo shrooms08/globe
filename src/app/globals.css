@@ -31,3 +31,15 @@ body {
     box-shadow: 0 0 0 3px transparent;
   }
 }
+
+/* The outcome opened from "What moved": a background that fades out (colour from the theme via --spot). */
+.spotlight {
+  animation: spotlight 3s ease-in;
+}
+@keyframes spotlight {
+  from,
+  40% {
+    background: var(--spot);
+    box-shadow: 0 0 0 6px var(--spot);
+  }
+}

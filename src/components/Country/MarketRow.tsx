@@ -65,12 +65,22 @@ function Pill({ price }: { price: string }) {
   );
 }
 
-function Outcomes({ event, onBuy }: { event: GlobeEvent; onBuy: (market: GlobeMarket, side: Side) => void }) {
+function Outcomes({ event, spotlight, onBuy }: { event: GlobeEvent; spotlight: string | null; onBuy: (market: GlobeMarket, side: Side) => void }) {
   const [all, setAll] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const s = theme.surface;
   const several = event.openMarkets > 1;
   const list = inPlayFirst(naturalOrder(event.markets, Date.parse(event.fetchedAt)));
+  // Show the outcome tapped in "What moved", wherever it is in the list.
+  const spot = useRef<HTMLDivElement>(null);
+  const place = spotlight ? list.findIndex((m) => m.marketId === spotlight) : -1;
+  const below = place >= FIRST_OUTCOMES;
+  useEffect(() => { if (below) setAll(true); }, [below]);
+  useEffect(() => {
+    const el = spot.current;
+    const scroller = el?.closest<HTMLElement>("[data-testid=market-list]");
+    if (el && scroller) scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight / 3;
+  }, [place, all]);
   const toggle = () => {
     setAll(!all);
     // A long list just collapsed above the reader: bring the row back into view.
@@ -79,7 +89,7 @@ function Outcomes({ event, onBuy }: { event: GlobeEvent; onBuy: (market: GlobeMa
   return (
     <div ref={box} data-testid="outcomes" className="flex flex-col" style={{ gap: 8, padding: "0 12px 12px 14px" }}>
       {(all ? list : list.slice(0, FIRST_OUTCOMES)).map((m) => (
-        <div key={m.marketId} data-testid="outcome" className="flex flex-col" style={{ gap: 8, borderTop: `1.5px solid ${s.hairline}`, paddingTop: 8, opacity: several && !inPlay(m) ? 0.6 : 1 }}>
+        <div key={m.marketId} ref={m.marketId === spotlight ? spot : undefined} data-testid="outcome" className={`flex flex-col ${m.marketId === spotlight ? "spotlight" : ""}`} style={{ ["--spot" as string]: s.info, gap: 8, borderTop: `1.5px solid ${s.hairline}`, paddingTop: 8, opacity: several && !inPlay(m) ? 0.6 : 1 }}>
           <span style={{ font: `600 13px/1.3 ${FIGTREE}`, color: theme.text.ink }}>{m.title}</span>
           <div className="grid grid-cols-2" style={{ gap: 8 }}>
             <BuyButton side="yes" price={m.yesPriceUsd} onClick={() => onBuy(m, "yes")} />
@@ -96,8 +106,8 @@ function Outcomes({ event, onBuy }: { event: GlobeEvent; onBuy: (market: GlobeMa
   );
 }
 
-export default function MarketRow({ event, expanded, onToggle, onBuy }: {
-  event: GlobeEvent; expanded: boolean; onToggle: () => void; onBuy: (market: GlobeMarket, side: Side) => void;
+export default function MarketRow({ event, expanded, spotlight, onToggle, onBuy }: {
+  event: GlobeEvent; expanded: boolean; spotlight: string | null; onToggle: () => void; onBuy: (market: GlobeMarket, side: Side) => void;
 }) {
   const cat = toMarkerCategory(event.category);
   const lead = inPlayFirst(event.markets)[0];
@@ -133,7 +143,7 @@ export default function MarketRow({ event, expanded, onToggle, onBuy }: {
         </div>
         {lead ? <Pill price={formatCents(lead.yesPriceUsd)} /> : <span style={{ font: `600 13px ${FIGTREE}`, color: theme.text.inkQuiet }}>Closed</span>}
       </button>
-      {expanded && <Outcomes event={event} onBuy={onBuy} />}
+      {expanded && <Outcomes event={event} spotlight={spotlight} onBuy={onBuy} />}
     </div>
   );
 }

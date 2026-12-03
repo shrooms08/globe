@@ -3,7 +3,8 @@
 // The design planet (design/globe-planet.js) as a client-only React component.
 // Spec: threeSpec / markerSpec in design/Globe Visual Direction.dc.html.
 // Props: the globe data (polled by the page), the active category filter (null = All),
-// the selected country code (null = home view), and onSelect for marker clicks/taps.
+// the selected country code (null = home view), onSelect for marker clicks/taps, the country to start on, and the
+// countries whose markers ripple once (each new list starts a new set).
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -11,7 +12,7 @@ import { theme, type MarkerCategory } from "@/theme";
 import { markerCategory, toMarkerCategory, type GlobeFile } from "@/lib/globe-data";
 import { buildWorld, rnd, type World } from "./world";
 import {
-  labelTop, makeMarker, makeMaterials, setMarkerView, stepMarker, stepRings,
+  labelTop, makeMarker, makeMaterials, setMarkerView, stepMarker, stepRings, stepRipple,
   type Marker, type MarkerData, type MarkerView,
 } from "./markers";
 import { layoutMarkers, markerScaleForZoom } from "./declutter";
@@ -50,6 +51,9 @@ const TILT_LIMIT = 1.2; // rad, about 69 degrees
 const INERTIA = 0.92; // per frame
 const AUTO_ROTATE = 0.05; // rad/s
 const RESUME_AFTER_MS = 2500;
+const START_HOLD_MS = 5000; // longer look at the visitor's own country before the planet turns on
+const START_MAX_LAT = 50;
+const RIPPLE_S = 1.8;
 const FACING_MIN = 0.12; // labels and hover only when dot(normal, toCamera) > 0.12
 const TAP_SLOP_PX = 6;
 
@@ -105,13 +109,15 @@ type PlanetProps = {
   filter: MarkerCategory | null;
   selected: string | null;
   onSelect: (code: string | null) => void;
+  start: string | null;
+  ripples: string[];
 };
 
-export default function Planet({ data, filter, selected, onSelect }: PlanetProps) {
+export default function Planet({ data, filter, selected, onSelect, start, ripples }: PlanetProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
-  const propsRef = useRef({ data, filter, selected, onSelect });
-  propsRef.current = { data, filter, selected, onSelect };
+  const propsRef = useRef({ data, filter, selected, onSelect, start, ripples });
+  propsRef.current = { data, filter, selected, onSelect, start, ripples };
   const [hovered, setHovered] = useState<{ marker: Marker; view: MarkerView } | null>(null);
 
   useEffect(() => {
@@ -531,6 +537,10 @@ export default function Planet({ data, filter, selected, onSelect }: PlanetProps
     let t = 0;
     let firstFullFrameMs = 0;
     const atMaxZoom = () => zoom >= ZOOM_MAX - 0.01;
+    let started: string | null = null; // the start country already turned to
+    let rippleList = propsRef.current.ripples;
+    let rippleAt = -1e9;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
       const dt = Math.min(0.05, (now - last) / 1000);
@@ -554,6 +564,22 @@ export default function Planet({ data, filter, selected, onSelect }: PlanetProps
         }
       }
       if (markers.length && f !== appliedFilter) applyFilter(f);
+      // Start on the visitor's country, unless they have already moved the planet or opened something.
+      const { start: startCode, ripples: nextRipples } = propsRef.current;
+      if (markers.length && startCode && startCode !== started) {
+        started = startCode;
+        const m = markers.find((x) => x.code === startCode);
+        if (m && !selectedCode && lastAct < 0) {
+          const lat = Math.max(-START_MAX_LAT, Math.min(START_MAX_LAT, m.lat));
+          flyTo({ lat, lon: m.lng, ...homeView() }, false);
+          if (!firstFullFrameMs) fly!.start = now - FLY_MS; // nothing on screen yet: begin there
+          lastAct = now + START_HOLD_MS;
+        }
+      }
+      if (nextRipples !== rippleList) {
+        rippleList = nextRipples;
+        rippleAt = calm.matches ? -1e9 : t;
+      }
       if (hoveredM && !hoveredM.inFilter) setHover(null);
       updateTint();
 
@@ -616,6 +642,7 @@ export default function Planet({ data, filter, selected, onSelect }: PlanetProps
         stepMarker(m, dt, mats, t, i, front);
         const isSel = m.code === selectedCode;
         stepRings(m, t, isSel);
+        if (!isSel && t - rippleAt < RIPPLE_S && rippleList.includes(m.code)) stepRipple(m, (t - rippleAt) / RIPPLE_S);
         m.focus += ((selectedCode && !isSel ? OTHERS_WHEN_SELECTED : 1) - m.focus) * ease;
         m.root.visible = m.show > 0.01;
         const k = m === hoveredM ? 1.18 : 1;
