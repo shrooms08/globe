@@ -98,7 +98,7 @@ export default function CountryPanel({
   const sheet = useSheet();
   const [trade, setTrade] = useState<{ event: GlobeEvent; market: GlobeMarket; side: Side } | null>(null);
   useEffect(() => setTrade(null), [code]);
-  const live = useLivePrices(code, filter, trade?.event.eventId ?? null);
+  const live = useLivePrices(code, filter, trade?.event.eventId ?? null, expanded);
 
   const stats = countryStats(data, code, filter);
   const needFile = showAll || filter !== null;
@@ -110,11 +110,11 @@ export default function CountryPanel({
     if (!file) return null;
     return filter ? file.events.filter((e) => toMarkerCategory(e.category) === filter) : file.events;
   }, [filter, showAll, file, country]);
-  // Live prices replace the ones from the last refresh when they are newer.
+  // Live prices replace the ones from the last refresh, unless a refresh has overtaken them.
   const rows = events
     ? (showAll ? events : events.slice(0, TOP_ROWS)).map((e) => {
         const l = live.get(e.eventId);
-        return l && l.fetchedAt > e.fetchedAt ? { ...e, ...l } : e;
+        return l && l.fetchedAt >= e.fetchedAt ? { ...e, ...l } : e;
       })
     : null;
 
@@ -241,7 +241,10 @@ export default function CountryPanel({
                   key={e.eventId}
                   event={e}
                   expanded={expanded === e.eventId}
-                  onToggle={() => setExpanded((x) => (x === e.eventId ? null : e.eventId))}
+                  onToggle={() => {
+                    if (expanded !== e.eventId && e.openMarkets > 1) sheet.expand(); // room to scroll the outcomes
+                    setExpanded(expanded === e.eventId ? null : e.eventId);
+                  }}
                   onBuy={(market, side) => { setTrade({ event: e, market, side }); sheet.expand(); }}
                 />
               ))

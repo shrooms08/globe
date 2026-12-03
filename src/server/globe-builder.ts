@@ -7,6 +7,7 @@
 // "Lowest temperature" or "Precipitation" -> "weather".
 
 import type { CountryFile, GlobeEvent, GlobeFile, GlobeMarket } from "../lib/globe-data.ts";
+import { inPlayFirst } from "../lib/outcomes.ts";
 import { COUNTRY_CENTRES } from "./country-centres.ts";
 import { findPlaces, isMultiLegJupiter, jupiterTagInput, tagEvent, tokenize } from "./tagging.ts";
 
@@ -132,7 +133,7 @@ export type GEvent = {
   fetchedAt: string; // when these prices were fetched from Jupiter (ISO)
 };
 
-/** Event shape shared by globe.json topEvents (top 3 markets) and countries/<CODE>.json (all open markets). */
+/** Event shape shared by globe.json topEvents (3 markets, the in-play leader first) and countries/<CODE>.json (all open markets). */
 export const eventOut = (e: GEvent, marketLimit?: number): GlobeEvent => ({
   eventId: e.eventId,
   title: e.title,
@@ -141,7 +142,7 @@ export const eventOut = (e: GEvent, marketLimit?: number): GlobeEvent => ({
   closeTime: e.closeTime,
   fetchedAt: e.fetchedAt,
   openMarkets: e.markets.length,
-  markets: marketLimit ? e.markets.slice(0, marketLimit) : e.markets,
+  markets: marketLimit ? inPlayFirst(e.markets).slice(0, marketLimit) : e.markets,
 });
 const byVolume = (a: GEvent, b: GEvent) => b.volume24hUsd - a.volume24hUsd || a.eventId.localeCompare(b.eventId);
 

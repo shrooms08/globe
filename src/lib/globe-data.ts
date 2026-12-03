@@ -12,7 +12,7 @@ export type GlobeEvent = {
   fetchedAt: string;
   /** Number of open markets with a YES price. */
   openMarkets: number;
-  /** Open markets, highest YES price first (top 3 in globe.json, all in countries/<CODE>.json). */
+  /** Open markets, highest YES price first: all of them in countries/<CODE>.json. globe.json has 3, in-play ones first. */
   markets: GlobeMarket[];
 };
 export type GlobeCountry = {

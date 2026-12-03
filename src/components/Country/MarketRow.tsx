@@ -1,16 +1,18 @@
 "use client";
 
 // One market row (screen 02): category icon tile, event title, "$X · 24h", YES price pill in cents.
-// Several open markets: the leading outcome's name is shown and the pill is its YES price.
-// Clicking expands the row to list up to 3 outcomes, each with Buy YES and Buy NO.
+// Several open markets: the leading in-play outcome's name is shown and the pill is its YES price.
+// Clicking expands the row to its outcomes, each with Buy YES and Buy NO: 5 at first, then all of them.
 import { useEffect, useRef, useState } from "react";
 import { theme } from "@/theme";
 import { formatCents, formatVolume, toMarkerCategory, type GlobeEvent, type GlobeMarket } from "@/lib/globe-data";
+import { inPlay, inPlayFirst, naturalOrder } from "@/lib/outcomes";
 import type { Side } from "@/lib/trade";
 import { CATEGORY_ICON } from "@/components/Home/icons";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
 const FIGTREE = "var(--font-figtree), sans-serif";
+const FIRST_OUTCOMES = 5;
 
 /** Counts price changes. Used as a key, a new count restarts the highlight animation. */
 function useChanges(price: string) {
@@ -63,11 +65,42 @@ function Pill({ price }: { price: string }) {
   );
 }
 
+function Outcomes({ event, onBuy }: { event: GlobeEvent; onBuy: (market: GlobeMarket, side: Side) => void }) {
+  const [all, setAll] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const s = theme.surface;
+  const several = event.openMarkets > 1;
+  const list = inPlayFirst(naturalOrder(event.markets, Date.parse(event.fetchedAt)));
+  const toggle = () => {
+    setAll(!all);
+    // A long list just collapsed above the reader: bring the row back into view.
+    if (all) requestAnimationFrame(() => box.current?.parentElement?.scrollIntoView({ block: "nearest" }));
+  };
+  return (
+    <div ref={box} data-testid="outcomes" className="flex flex-col" style={{ gap: 8, padding: "0 12px 12px 14px" }}>
+      {(all ? list : list.slice(0, FIRST_OUTCOMES)).map((m) => (
+        <div key={m.marketId} data-testid="outcome" className="flex flex-col" style={{ gap: 8, borderTop: `1.5px solid ${s.hairline}`, paddingTop: 8, opacity: several && !inPlay(m) ? 0.6 : 1 }}>
+          <span style={{ font: `600 13px/1.3 ${FIGTREE}`, color: theme.text.ink }}>{m.title}</span>
+          <div className="grid grid-cols-2" style={{ gap: 8 }}>
+            <BuyButton side="yes" price={m.yesPriceUsd} onClick={() => onBuy(m, "yes")} />
+            <BuyButton side="no" price={m.noPriceUsd} onClick={() => onBuy(m, "no")} />
+          </div>
+        </div>
+      ))}
+      {event.openMarkets > FIRST_OUTCOMES && (
+        <button type="button" data-testid="toggle-outcomes" aria-expanded={all} onClick={toggle} className="h-11 flex-none cursor-pointer rounded-full text-sm font-bold" style={{ background: s.softButton, color: theme.text.ink, fontFamily: FIGTREE }}>
+          {all ? "Show fewer" : `Show all ${event.openMarkets} outcomes`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function MarketRow({ event, expanded, onToggle, onBuy }: {
   event: GlobeEvent; expanded: boolean; onToggle: () => void; onBuy: (market: GlobeMarket, side: Side) => void;
 }) {
   const cat = toMarkerCategory(event.category);
-  const lead = event.markets[0];
+  const lead = inPlayFirst(event.markets)[0];
   const several = event.openMarkets > 1;
   const s = theme.surface;
   return (
@@ -91,7 +124,7 @@ export default function MarketRow({ event, expanded, onToggle, onBuy }: {
           <span style={{ font: `700 15px/1.25 ${FIGTREE}`, textWrap: "pretty" }}>{event.title}</span>
           {several && lead && (
             <span data-testid="leading-outcome" className="truncate" style={{ font: `600 13px ${FIGTREE}`, color: theme.text.ink }}>
-              Leading: {lead.title}
+              {inPlay(lead) ? `Leading: ${lead.title}` : "Nearly settled"}
             </span>
           )}
           <span style={{ font: `500 13px ${FIGTREE}`, color: theme.text.inkQuiet, fontVariantNumeric: "tabular-nums" }}>
@@ -100,22 +133,7 @@ export default function MarketRow({ event, expanded, onToggle, onBuy }: {
         </div>
         {lead ? <Pill price={formatCents(lead.yesPriceUsd)} /> : <span style={{ font: `600 13px ${FIGTREE}`, color: theme.text.inkQuiet }}>Closed</span>}
       </button>
-      {expanded && (
-        <div data-testid="outcomes" className="flex flex-col" style={{ gap: 8, padding: "0 12px 12px 14px" }}>
-          {event.markets.slice(0, 3).map((m) => (
-            <div key={m.marketId} className="flex flex-col" style={{ gap: 8, borderTop: `1.5px solid ${s.hairline}`, paddingTop: 8 }}>
-              <span style={{ font: `600 13px/1.3 ${FIGTREE}`, color: theme.text.ink }}>{m.title}</span>
-              <div className="grid grid-cols-2" style={{ gap: 8 }}>
-                <BuyButton side="yes" price={m.yesPriceUsd} onClick={() => onBuy(m, "yes")} />
-                <BuyButton side="no" price={m.noPriceUsd} onClick={() => onBuy(m, "no")} />
-              </div>
-            </div>
-          ))}
-          {event.openMarkets > 3 && (
-            <span style={{ font: `500 12px ${FIGTREE}`, color: theme.text.inkQuiet }}>Top 3 of {event.openMarkets} outcomes</span>
-          )}
-        </div>
-      )}
+      {expanded && <Outcomes event={event} onBuy={onBuy} />}
     </div>
   );
 }
