@@ -111,13 +111,14 @@ type PlanetProps = {
   onSelect: (code: string | null) => void;
   start: string | null;
   ripples: string[];
+  onUnsupported: () => void;
 };
 
-export default function Planet({ data, filter, selected, onSelect, start, ripples }: PlanetProps) {
+export default function Planet({ data, filter, selected, onSelect, start, ripples, onUnsupported }: PlanetProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
-  const propsRef = useRef({ data, filter, selected, onSelect, start, ripples });
-  propsRef.current = { data, filter, selected, onSelect, start, ripples };
+  const propsRef = useRef({ data, filter, selected, onSelect, start, ripples, onUnsupported });
+  propsRef.current = { data, filter, selected, onSelect, start, ripples, onUnsupported };
   const [hovered, setHovered] = useState<{ marker: Marker; view: MarkerView } | null>(null);
 
   useEffect(() => {
@@ -127,7 +128,13 @@ export default function Planet({ data, filter, selected, onSelect, start, ripple
     let alive = true;
 
     // ---------- renderer, camera, lights ----------
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      propsRef.current.onUnsupported(); // passed the quick check, but the browser still refuses
+      return;
+    }
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     renderer.setPixelRatio(dpr);
     renderer.setClearColor(0x000000, 0);

@@ -4,14 +4,14 @@
 
 import crypto from "node:crypto";
 import type { BuildResponse, OrderRequest, OrderStatus, Position, SubmitRequest, SubmitResponse } from "../lib/trade.ts";
-import { formatDollars } from "../lib/trade.ts";
 import { executeOrder, fetchHistory, fetchMarket, fetchOrderStatus, fetchPositions, jupiterQueue, type JupiterError } from "./jupiter.ts";
-import { CLOSED, checkedBuild, MAX_WAITING, problem, refusal, reviewedLimit } from "./order-preview.ts";
+import { CLOSED, checkedBuild, findMarket, MAX_WAITING, problem, refusal, reviewedLimit } from "./order-preview.ts";
 import { rpc, toBase58 } from "./solana.ts";
 
 const VALID_MS = 90_000; // a built order can be sent for this long
 const KEEP_SENT_MS = 15 * 60_000; // sent orders are remembered for their status
 const POSITIONS_TTL_MS = 10_000;
+const WHOLE = 0.99; // this share of the order counts as filled
 
 type Order = OrderRequest & {
   id: string; // Jupiter's order account, unique per build
@@ -158,22 +158,24 @@ async function readStatus(id: string, asked: string): Promise<OrderStatus> {
 
   const closed = known.latestEventType === "order_closed";
   const state = String(known.status).toLowerCase().replace(/[^a-z]/g, "");
-  if (state !== "filled" && state !== "failed" && state !== "partiallyfilled") return { state: "pending", done: false };
+  if (state !== "filled" && state !== "failed" && state !== "partiallyfilled" && !closed) return { state: "pending", done: false };
   const events: any[] = await fetchHistory(wallet).then((h) => h.data.filter((e: any) => e.orderPubkey === id), () => []);
   const fills = events.filter((e) => e.eventType === "order_filled");
   const shares = fills.reduce((n, e) => n + Number(e.filledContractsDecimal), 0);
   const cost = fills.reduce((n, e) => n + usd(e.totalCostUsd), 0);
   const fill = shares > 0 ? { shares, priceUsd: cost / shares, totalUsd: cost + fills.reduce((n, e) => n + usd(e.feeUsd), 0) } : undefined;
 
-  if (state === "failed") {
-    const back = usd(events.find((e) => e.eventType === "order_failed")?.transferAmountToken);
-    const money = back > 0
-      ? `${formatDollars(back)} was returned to your wallet.`
-      : "Your money went into the order when you approved it, and we can't confirm its return yet. Check your wallet's balance in a minute.";
-    return end({ state: "failed", done: true, message: `Your order couldn't be filled. ${money}` });
+  // What wasn't used goes back when the order closes.
+  const last = events.find((e) => e.eventType === "order_failed" || e.eventType === "order_closed");
+  const returnedUsd = usd(last?.transferAmountToken);
+  if (state === "failed" || (last && !fill)) {
+    const unsure = " Your money went into the order when you approved it, and we can't confirm its return yet. Check your wallet's balance in a minute.";
+    return end({ state: "failed", done: true, returnedUsd, message: `Nothing was bought.${returnedUsd > 0 ? "" : unsure}` });
   }
-  if (state === "filled") return fill ? end({ state: "filled", done: true, fill }) : { state: "filled", done: closed, fill };
-  return closed ? end({ state: "partly filled", done: true, fill }) : { state: "partly filled", done: false, fill };
+  // Jupiter calls 4.91 of 4.92 shares "partially filled". To a player that is filled.
+  const whole = state === "filled" || shares >= Number(events[0]?.contractsDecimal) * WHOLE;
+  const result: OrderStatus = { state: whole ? "filled" : "partly filled", done: closed, fill, returnedUsd };
+  return closed || (state === "filled" && fill) ? end(result) : result;
 }
 
 /** One read at a time per order, shared by everyone asking. */
@@ -186,17 +188,19 @@ export function orderStatus(id: string, wallet: string): Promise<OrderStatus> {
 
 async function readPositions(owner: string): Promise<Position[]> {
   const { data } = await fetchPositions(owner);
-  return data
-    .filter((p: any) => Number(p.contractsDecimal) > 0 && !p.claimed)
-    .map((p: any): Position => ({
+  const open = data.filter((p: any) => Number(p.contractsDecimal) > 0 && !p.claimed);
+  return Promise.all(
+    open.map(async (p: any): Promise<Position> => ({
       id: p.pubkey,
+      marketId: p.marketId,
       market: p.eventMetadata?.title ?? "",
-      outcome: p.marketMetadata?.title ?? "",
+      outcome: (await findMarket(p.marketId))?.market.title ?? p.marketMetadata?.title ?? "", // our fuller name, if we list it
       side: p.isYes ? "yes" : "no",
       shares: Number(p.contractsDecimal),
       avgPriceUsd: usd(p.avgPriceUsd),
       valueUsd: p.valueUsd === null ? null : usd(p.valueUsd),
-    }));
+    })),
+  );
 }
 
 /** Open prediction positions, cached for 10 seconds per wallet. */

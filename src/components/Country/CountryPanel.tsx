@@ -24,6 +24,7 @@ const FIGTREE = "var(--font-figtree), sans-serif";
 const TradePanel = dynamic(() => import("@/components/Trade/TradePanel"), { ssr: false });
 const TOP_ROWS = 8;
 const NEARBY = 4;
+const LONG_NAME = 11; // longer country names are smaller and may take two lines
 
 // Mobile bottom sheet height, as a share of the screen. The handle drags or taps between the two.
 const SHEET_LOW = 58;
@@ -174,7 +175,7 @@ export default function CountryPanel({
       }}
     >
       {/* Mobile drag handle */}
-      <button type="button" data-testid="sheet-handle" className="-mb-3 -mt-5 flex h-8 w-full flex-none cursor-grab touch-none items-center justify-center sm:hidden" {...sheet.handle}>
+      <button type="button" data-testid="sheet-handle" className="-mb-5 -mt-5 flex h-11 w-full flex-none cursor-grab touch-none items-center justify-center sm:hidden" {...sheet.handle}>
         <span className="h-[5px] w-11 rounded-full opacity-40" style={{ background: theme.text.inkQuiet }} />
       </button>
 
@@ -193,8 +194,8 @@ export default function CountryPanel({
         <div className="min-w-0 flex-1">
           <div
             data-testid="panel-name"
-            className="truncate text-[32px] sm:text-[40px]"
-            style={{ fontFamily: GABARITO, fontWeight: 800, lineHeight: 1, letterSpacing: "-0.01em" }}
+            className={country.name.length > LONG_NAME ? "text-[23px] sm:text-[30px]" : "truncate text-[32px] sm:text-[40px]"}
+            style={{ fontFamily: GABARITO, fontWeight: 800, lineHeight: 1, letterSpacing: "-0.01em", textWrap: "balance" }}
           >
             {country.name}
           </div>
@@ -215,8 +216,10 @@ export default function CountryPanel({
         </button>
       </div>
 
+      {/* On phones everything below the name scrolls together, so the list isn't squeezed. On desktop only the list does. */}
+      <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 sm:gap-5 sm:overflow-visible">
       {/* Stats */}
-      <div className="grid grid-cols-2" style={{ gap: 10 }}>
+      <div className="grid flex-none grid-cols-2" style={{ gap: 10 }}>
         <StatCard testId="panel-volume" value={formatVolume(stats.volume24hUsd)} label="traded in 24h" />
         <StatCard
           testId="panel-rank"
@@ -232,13 +235,13 @@ export default function CountryPanel({
         </p>
       ) : (
         <>
-          <div className="flex items-baseline justify-between">
+          <div className="flex flex-none items-baseline justify-between">
             {showAll ? (
               <button
                 type="button"
                 data-testid="back-to-top"
                 onClick={() => setShowAll(false)}
-                className="flex cursor-pointer items-center"
+                className="-my-3 flex min-h-11 cursor-pointer items-center"
                 style={{ gap: 4, font: `700 15px ${FIGTREE}`, color: theme.text.link }}
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
@@ -253,7 +256,7 @@ export default function CountryPanel({
               {showAll ? `all ${formatCount(stats.events)} by 24h volume` : "by 24h volume"}
             </span>
           </div>
-          <div data-testid="market-list" className="-mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-1 pb-1" style={{ gap: 10 }}>
+          <div data-testid="market-list" className="-mx-1 flex flex-none flex-col px-1 pb-1 sm:min-h-0 sm:flex-1 sm:overflow-y-auto" style={{ gap: 10 }}>
             {rows === null ? (
               <p style={{ margin: 0, font: `500 14px ${FIGTREE}`, color: theme.text.inkQuiet }}>
                 {error ? `Could not load markets: ${error}` : "Loading markets…"}
@@ -303,8 +306,8 @@ export default function CountryPanel({
                   type="button"
                   data-code={c.code}
                   onClick={() => onSelect(c.code)}
-                  className="flex flex-none cursor-pointer items-center rounded-full"
-                  style={{ gap: 6, height: 32, padding: "0 12px 0 6px", background: s.softButton, color: theme.text.ink, font: `600 13px ${FIGTREE}` }}
+                  className="flex h-11 flex-none cursor-pointer items-center rounded-full sm:h-8"
+                  style={{ gap: 6, padding: "0 12px 0 6px", background: s.softButton, color: theme.text.ink, font: `600 13px ${FIGTREE}` }}
                 >
                   <span
                     className="grid place-items-center rounded-full"
@@ -318,6 +321,7 @@ export default function CountryPanel({
             </div>
           </div>
         )}
+      </div>
       </div>
       </>
       )}

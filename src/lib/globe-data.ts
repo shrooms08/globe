@@ -1,7 +1,14 @@
 // Types for public/globe.json (written by scripts/build-globe.ts) and small display helpers.
 import type { MarkerCategory } from "@/theme";
 
-export type GlobeMarket = { marketId: string; title: string; yesPriceUsd: number; noPriceUsd: number | null };
+export type GlobeMarket = {
+  marketId: string;
+  title: string;
+  yesPriceUsd: number;
+  noPriceUsd: number | null;
+  /** Can't be told apart from another outcome of the same event, so it can't be bought here. */
+  unclear?: true;
+};
 export type GlobeEvent = {
   eventId: string;
   title: string;

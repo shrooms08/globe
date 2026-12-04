@@ -3,6 +3,7 @@
 // "What moved": the top 3 price moves for the selected chip, above the chips on Home. Tapping one opens that outcome.
 import { theme } from "@/theme";
 import { formatCents, type Mover, type Movers } from "@/lib/globe-data";
+import { isPlainYes } from "@/lib/outcomes";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
 const FIGTREE = "var(--font-figtree), sans-serif";
@@ -36,7 +37,7 @@ export default function WhatMoved({ movers, group, onPick }: { movers: Movers | 
       </h2>
       {list.map((m) => {
         const up = m.points > 0;
-        const label = /^yes$/i.test(m.outcomeTitle) ? m.eventTitle : `${m.outcomeTitle} · ${m.eventTitle}`;
+        const label = isPlainYes(m.outcomeTitle) ? m.eventTitle : `${m.outcomeTitle} · ${m.eventTitle}`;
         return (
           <button
             key={m.marketId}

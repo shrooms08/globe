@@ -10,6 +10,8 @@ export const inPlayPrice = (usd: number) => {
   return cents >= 2 && cents <= 98;
 };
 export const inPlay = (m: GlobeMarket) => inPlayPrice(m.yesPriceUsd);
+/** The only outcome of a plain yes-or-no market: its name adds nothing. */
+export const isPlainYes = (title: string) => /^yes$/i.test(title);
 /** In-play outcomes before nearly settled ones; the order within each group stays. */
 export const inPlayFirst = (markets: GlobeMarket[]) => [...markets.filter(inPlay), ...markets.filter((m) => !inPlay(m))];
 

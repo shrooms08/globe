@@ -15,12 +15,14 @@ const GIVE_UP_MS = 5 * 60_000;
 const SAVED = "globe.order";
 const SAVED_FOR_MS = 10 * 60_000;
 
+/** `outcome` is empty on a plain yes-or-no market. */
 export type OrderDetails = OrderRequest & { market: string; outcome: string };
+export const orderName = (o: OrderDetails) => (o.outcome ? `${o.outcome}, ${o.market}` : o.market);
 export type OrderState = { order: OrderDetails; signature?: string } & (
   | { step: "preparing" | "approving" | "sending" | "waiting"; note?: string }
-  | { step: "filled"; partly: boolean; fill?: OrderStatus["fill"] }
+  | { step: "filled"; partly: boolean; fill?: OrderStatus["fill"]; returnedUsd?: number }
   | { step: "stopped"; message: string } // never sent: the player can go on from the review
-  | { step: "failed"; message: string } // sent, but not filled (or not known yet)
+  | { step: "failed"; message: string; returnedUsd?: number; unsure?: boolean } // sent, but not filled (unsure: not known yet)
 );
 export type OrderControl = {
   state: OrderState | null;
@@ -75,13 +77,13 @@ export function useOrder(sign: (wallet: string, transaction: string) => Promise<
         .then((r) => (r.ok ? (r.json() as Promise<OrderStatus>) : null), () => null);
       if (mine !== run.current) return;
       if (s && (s.state === "filled" || (s.state === "partly filled" && s.done))) {
-        if (!s.fill && unpriced++ < 5) continue; // the price arrives a moment after the fill
+        if ((!s.fill || !s.done) && unpriced++ < 5) continue; // the price, then what came back, arrive a moment after the fill
         setFills((n) => n + 1);
-        return finish({ ...base, step: "filled", partly: s.state !== "filled", fill: s.fill });
+        return finish({ ...base, step: "filled", partly: s.state !== "filled", fill: s.fill, returnedUsd: s.returnedUsd });
       }
-      if (s?.done) return finish({ ...base, step: "failed", message: s.message ?? "Your order didn't go through." });
+      if (s?.done) return finish({ ...base, step: "failed", message: s.message ?? "Your order didn't go through.", returnedUsd: s.returnedUsd });
       if (age > GIVE_UP_MS)
-        return finish({ ...base, step: "failed", message: "We still can't confirm this order. Your money may be in it. Look at Your positions and your wallet's balance before trying again." });
+        return finish({ ...base, step: "failed", unsure: true, message: "We still can't confirm this order. Your money may be in it. Look at Your positions and your wallet's balance before trying again." });
       setState({
         ...base, step: "waiting",
         note: s?.state === "partly filled" ? "Part of it has filled. Waiting for the rest."

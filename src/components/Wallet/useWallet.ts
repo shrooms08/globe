@@ -2,7 +2,7 @@
 
 // Wallet state for the page. The wallet code itself (./wallet) is imported only when it is needed.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { WalletBalances } from "@/lib/trade";
+import type { Side, WalletBalances } from "@/lib/trade";
 import type { Session } from "./wallet";
 
 const REMEMBER = "globe.wallet"; // the wallet's name only, to reconnect quietly next time
@@ -24,13 +24,18 @@ export type WalletState = {
   disconnect: () => void;
   sign: (address: string, transaction: string) => Promise<string>;
   reload: () => void; // balances, after a fill
+  /** Open the wallet menu on this position; null: no position in particular. */
+  position: PositionKey | null;
+  showPosition: (p: PositionKey | null) => void;
 };
+export type PositionKey = { marketId: string; side: Side };
 
 export function useWallet(): WalletState {
   const [address, setAddressState] = useState<string | null>(null);
   const [balances, setBalances] = useState<WalletBalances | null>(null);
   const [reads, setReads] = useState(0);
   const [picking, setPicking] = useState(false);
+  const [position, showPosition] = useState<PositionKey | null>(null);
   const session = useRef<Session | null>(null);
 
   const setAddress = useCallback((a: string | null) => {
@@ -88,8 +93,8 @@ export function useWallet(): WalletState {
   }, [address, reads]);
 
   return useMemo(
-    () => ({ address, balances, picking, openPicker, closePicker, connected, setAddress, disconnect, sign, reload }),
-    [address, balances, picking, openPicker, closePicker, connected, setAddress, disconnect, sign, reload],
+    () => ({ address, balances, picking, openPicker, closePicker, connected, setAddress, disconnect, sign, reload, position, showPosition }),
+    [address, balances, picking, openPicker, closePicker, connected, setAddress, disconnect, sign, reload, position],
   );
 }
 

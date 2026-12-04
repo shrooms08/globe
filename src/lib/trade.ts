@@ -47,11 +47,13 @@ export type OrderStatus = {
   done: boolean; // nothing more will happen to this order
   message?: string; // for failed and expired: what happened, and whether money moved
   fill?: { shares: number; priceUsd: number; totalUsd: number };
+  returnedUsd?: number; // the part that wasn't used and went back to the wallet
 };
 
 /** GET /api/positions/[address] */
 export type Position = {
   id: string;
+  marketId: string;
   market: string;
   outcome: string;
   side: Side;

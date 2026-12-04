@@ -78,7 +78,8 @@ function Outcomes({ event, spotlight, onBuy }: { event: GlobeEvent; spotlight: s
   useEffect(() => { if (below) setAll(true); }, [below]);
   useEffect(() => {
     const el = spot.current;
-    const scroller = el?.closest<HTMLElement>("[data-testid=market-list]");
+    let scroller = el?.parentElement; // the list on desktop, the whole sheet on phones
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
     if (el && scroller) scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight / 3;
   }, [place, all]);
   const toggle = () => {
@@ -91,10 +92,14 @@ function Outcomes({ event, spotlight, onBuy }: { event: GlobeEvent; spotlight: s
       {(all ? list : list.slice(0, FIRST_OUTCOMES)).map((m) => (
         <div key={m.marketId} ref={m.marketId === spotlight ? spot : undefined} data-testid="outcome" className={`flex flex-col ${m.marketId === spotlight ? "spotlight" : ""}`} style={{ ["--spot" as string]: s.info, gap: 8, borderTop: `1.5px solid ${s.hairline}`, paddingTop: 8, opacity: several && !inPlay(m) ? 0.6 : 1 }}>
           <span style={{ font: `600 13px/1.3 ${FIGTREE}`, color: theme.text.ink }}>{m.title}</span>
-          <div className="grid grid-cols-2" style={{ gap: 8 }}>
-            <BuyButton side="yes" price={m.yesPriceUsd} onClick={() => onBuy(m, "yes")} />
-            <BuyButton side="no" price={m.noPriceUsd} onClick={() => onBuy(m, "no")} />
-          </div>
+          {m.unclear ? (
+            <span data-testid="unclear" style={{ font: `500 13px ${FIGTREE}`, color: theme.text.inkQuiet }}>Not available here yet</span>
+          ) : (
+            <div className="grid grid-cols-2" style={{ gap: 8 }}>
+              <BuyButton side="yes" price={m.yesPriceUsd} onClick={() => onBuy(m, "yes")} />
+              <BuyButton side="no" price={m.noPriceUsd} onClick={() => onBuy(m, "no")} />
+            </div>
+          )}
         </div>
       ))}
       {event.openMarkets > FIRST_OUTCOMES && (

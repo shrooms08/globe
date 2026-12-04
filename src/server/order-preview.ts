@@ -42,7 +42,7 @@ async function tradingActive() {
   return status.active;
 }
 
-async function findMarket(marketId: string) {
+export async function findMarket(marketId: string) {
   for (const c of Object.values((await getData()).countries))
     for (const event of c.events) {
       const market = event.markets.find((m) => m.marketId === marketId);

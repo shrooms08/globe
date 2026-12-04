@@ -12,12 +12,13 @@ import { theme, type MarkerCategory } from "@/theme";
 import { formatCount, toMarkerCategory, totalsFor, type GlobeFile, type Mover } from "@/lib/globe-data";
 import WalletButton from "@/components/Wallet/WalletButton";
 import { useWallet } from "@/components/Wallet/useWallet";
-import { STEP_TEXT, useOrder } from "@/components/Trade/useOrder";
+import { orderName, STEP_TEXT, useOrder } from "@/components/Trade/useOrder";
 import Counter from "./Counter";
 import Chips from "./Chips";
 import { useGlobeData } from "./useGlobeData";
 import { useRipples } from "./useRipples";
 import { useWhereAmI } from "./useWhereAmI";
+import FlatWorld from "./FlatWorld";
 import WhatMoved from "./WhatMoved";
 
 const WalletPicker = dynamic(() => import("@/components/Wallet/WalletPicker"), { ssr: false });
@@ -77,6 +78,8 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
   const [focus, setFocus] = useState<Mover | null>(null); // the outcome to show in the panel, after tapping a mover
   const where = useWhereAmI();
   const here = data.countries.find((c) => c.code === where?.country && c.activeEvents > 0);
+  const [flat, setFlat] = useState(false); // no WebGL: a list of countries instead of the planet
+  const onUnsupported = useCallback(() => setFlat(true), []);
   const ripples = useRipples(data, filter ?? "all");
 
   const select = useCallback((code: string | null) => { setFocus(null); setSelected(code); }, []);
@@ -110,7 +113,11 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
         style={{ background: COUNTRY_GRADIENT, opacity: open ? 1 : 0 }}
       />
 
-      <Planet data={data} filter={filter} selected={selected} onSelect={select} start={here?.code ?? null} ripples={ripples} />
+      {flat ? (
+        <FlatWorld data={data} filter={filter} totals={totals} selected={selected} onSelect={select} />
+      ) : (
+        <Planet data={data} filter={filter} selected={selected} onSelect={select} start={here?.code ?? null} ripples={ripples} onUnsupported={onUnsupported} />
+      )}
 
       {/* Top: wordmark (left), counter (Home only), room for the wallet button (right). On mobile in a country the
           wordmark gives way to the Whole world button. */}
@@ -138,7 +145,7 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
           type="button"
           data-testid="you-are-here"
           onClick={() => select(here.code)}
-          className="absolute left-1/2 top-[calc(env(safe-area-inset-top)+134px)] z-[3] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 cursor-pointer truncate rounded-full px-3.5 py-1.5 text-[13px] sm:left-9 sm:top-[92px] sm:max-w-none sm:translate-x-0 sm:text-sm"
+          className="absolute left-1/2 top-[calc(env(safe-area-inset-top)+134px)] z-[3] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 cursor-pointer truncate rounded-full px-3.5 py-1.5 text-[13px] max-sm:min-h-11 sm:left-9 sm:top-[92px] sm:max-w-none sm:translate-x-0 sm:text-sm"
           style={{ background: theme.surface.chip, border: `1.5px solid ${theme.surface.chipBorder}`, color: theme.text.onDark, fontFamily: FIGTREE, fontWeight: 600 }}
         >
           You are in {withThe(here.name)} · {formatCount(here.activeEvents)} live market{here.activeEvents === 1 ? "" : "s"}
@@ -165,11 +172,11 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
         >
           <span>
             {order.state.step === "filled"
-              ? `${order.state.partly ? "Partly filled" : "Trade confirmed"}: ${order.state.order.side.toUpperCase()} on ${order.state.order.outcome}, ${order.state.order.market}`
+              ? `${order.state.partly ? "Partly filled" : "Filled"}: ${order.state.order.side.toUpperCase()} on ${orderName(order.state.order)}`
               : "message" in order.state ? order.state.message : `${STEP_TEXT[order.state.step]}: ${order.state.order.market}`}
           </span>
           {!order.running && (
-            <button type="button" onClick={order.clear} className="flex-none cursor-pointer rounded-full px-3 py-1.5 font-bold" style={{ background: theme.surface.softButton }}>OK</button>
+            <button type="button" onClick={order.clear} className="min-h-11 min-w-11 flex-none cursor-pointer rounded-full px-3 font-bold" style={{ background: theme.surface.softButton }}>OK</button>
           )}
         </div>
       )}
@@ -205,10 +212,10 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
         <div className="pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+10px)] z-[3] flex flex-col items-center gap-2.5">
           <WhatMoved movers={data.movers} group={filter ?? "all"} onPick={(m) => { setFocus(m); setSelected(m.code); }} />
           {chips()}
-          <span data-testid="hint" className="rounded-full px-3 py-0.5 text-[12px] sm:text-[13px]" style={{ background: theme.background.deepSpace, fontFamily: FIGTREE, fontWeight: 600, color: theme.text.onDarkQuiet }}>
+          {!flat && <span data-testid="hint" className="rounded-full px-3 py-0.5 text-[12px] sm:text-[13px]" style={{ background: theme.background.deepSpace, fontFamily: FIGTREE, fontWeight: 600, color: theme.text.onDarkQuiet }}>
             <span className="sm:hidden">Drag to spin · Tap a marker</span>
             <span className="hidden sm:inline">Drag to spin · Taller markers traded more today</span>
-          </span>
+          </span>}
         </div>
       )}
     </>

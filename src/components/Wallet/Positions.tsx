@@ -1,19 +1,36 @@
 "use client";
 
 // "Your positions" in the wallet menu: open prediction positions, reloaded each time the menu opens and after a fill.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { theme } from "@/theme";
+import { isPlainYes } from "@/lib/outcomes";
 import { formatDollars, formatPrice, type Position } from "@/lib/trade";
+import type { PositionKey } from "./useWallet";
 
-export default function Positions({ address, fills }: { address: string; fills: number }) {
+const LOOK_AGAIN_MS = 5_000;
+const LOOKS = 5; // a new position takes a few seconds to appear
+
+export default function Positions({ address, fills, show }: { address: string; fills: number; show: PositionKey | null }) {
   const [list, setList] = useState<Position[] | "failed" | null>(null);
+  const [looks, setLooks] = useState(0);
   useEffect(() => {
     let live = true;
     fetch(`/api/positions/${address}`)
       .then((r) => (r.ok ? r.json() : "failed"), () => "failed" as const)
       .then((p) => { if (live) setList(p); });
     return () => { live = false; };
-  }, [address, fills]);
+  }, [address, fills, looks]);
+
+  // The position to highlight: look again for a while if it isn't listed yet, then bring it into view.
+  const isShown = (p: Position) => show !== null && p.marketId === show.marketId && p.side === show.side;
+  const found = Array.isArray(list) && list.some(isShown);
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (found) row.current?.scrollIntoView({ block: "nearest" });
+    if (found || !show || looks >= LOOKS) return;
+    const t = setTimeout(() => setLooks((n) => n + 1), LOOK_AGAIN_MS);
+    return () => clearTimeout(t);
+  }, [show, found, looks]);
 
   const quiet = { color: theme.text.inkQuiet };
   return (
@@ -26,10 +43,10 @@ export default function Positions({ address, fills }: { address: string; fills: 
         : (
           <ul className="flex max-h-[45dvh] flex-col gap-2 overflow-y-auto pb-1">
             {list.map((p) => (
-              <li key={p.id} className="flex items-center gap-3 rounded-[14px] px-3 py-2.5" style={{ background: theme.surface.card, border: `2px solid ${theme.surface.hairline}` }}>
+              <li key={p.id} ref={isShown(p) ? row : undefined} data-testid={isShown(p) ? "position-shown" : undefined} className="flex items-center gap-3 rounded-[14px] px-3 py-2.5" style={{ background: isShown(p) ? theme.surface.info : theme.surface.card, border: `2px solid ${isShown(p) ? theme.text.link : theme.surface.hairline}` }}>
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-bold">{p.market}</div>
-                  <div className="text-[13px] font-semibold" style={{ color: p.side === "yes" ? theme.text.yes : theme.text.no }}>{p.side.toUpperCase()} · {p.outcome}</div>
+                  <div className="text-[13px] font-semibold" style={{ color: p.side === "yes" ? theme.text.yes : theme.text.no }}>{p.side.toUpperCase()}{p.outcome && !isPlainYes(p.outcome) && ` · ${p.outcome}`}</div>
                   <div className="text-[13px] font-medium tabular-nums" style={quiet}>{p.shares.toFixed(2)} shares at {formatPrice(p.avgPriceUsd)}</div>
                 </div>
                 <div className="text-right text-sm font-extrabold tabular-nums">{p.valueUsd === null ? "Market closed" : formatDollars(p.valueUsd)}</div>

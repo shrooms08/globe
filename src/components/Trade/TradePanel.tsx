@@ -8,6 +8,7 @@ import { CATEGORY_NAME, formatVolume, toMarkerCategory, type GlobeEvent, type Gl
 import { formatDollars, formatPrice, MAX_ORDER_USD, MIN_ORDER_USD, type OrderPreview, type PreviewRequest, type PreviewResponse, type Side } from "@/lib/trade";
 import type { WalletState } from "@/components/Wallet/useWallet";
 import { CATEGORY_ICON } from "@/components/Home/icons";
+import { isPlainYes } from "@/lib/outcomes";
 import OrderView from "./OrderView";
 import type { OrderControl } from "./useOrder";
 
@@ -108,7 +109,7 @@ export default function TradePanel({
   const back = phase.at === "review" ? () => { order.clear(); toForm(); } : onBack;
   const header = (
     <div className="flex flex-none items-center justify-between">
-      <button type="button" data-testid="trade-back" onClick={back} className="flex h-10 cursor-pointer items-center gap-1 rounded-full pl-2 pr-4 text-[15px] font-bold" style={{ background: s.softButton }}>
+      <button type="button" data-testid="trade-back" onClick={back} className="flex h-11 cursor-pointer items-center gap-1 rounded-full pl-2 pr-4 text-[15px] font-bold" style={{ background: s.softButton }}>
         <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6 1.5-1.5-4.5-4.5 4.5-4.5z" fill={theme.text.ink} /></svg>
         {phase.at === "review" ? "Change order" : country}
       </button>
@@ -121,7 +122,7 @@ export default function TradePanel({
   const title = (
     <div className="flex-none">
       <h2 data-testid="trade-title" className="text-2xl sm:text-[28px]" style={{ fontFamily: GABARITO, fontWeight: 800, lineHeight: 1.1, letterSpacing: "-0.01em", textWrap: "balance" }}>{event.title}</h2>
-      {event.openMarkets > 1 && <div data-testid="trade-outcome" className="mt-1.5 text-base font-bold">{market.title}</div>}
+      {!isPlainYes(market.title) && <div data-testid="trade-outcome" className="mt-1.5 text-base font-bold">{market.title}</div>}
       <div className="mt-1.5 text-sm font-medium" style={{ color: theme.text.inkQuiet }}>{formatVolume(event.volume24hUsd)} traded in 24h</div>
     </div>
   );
@@ -136,14 +137,14 @@ export default function TradePanel({
     return () => setShown(false);
   }, [showing, setShown]);
   const stopped = mine?.step === "stopped" ? mine.message : undefined;
-  if (mine && mine.step !== "stopped") return <OrderView state={mine} control={order} onDone={onBack} />;
+  if (mine && mine.step !== "stopped") return <OrderView state={mine} control={order} wallet={wallet} onDone={onBack} />;
 
   if (phase.at === "review") {
     const p = phase.preview;
     const left = Math.ceil(p.expiresInSeconds - elapsed / 1000);
     const word = p.side.toUpperCase();
     return (
-      <div data-testid="trade-review" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-2" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); toForm(); } }}>
+      <div data-testid="trade-review" className="flex min-h-0 flex-1 flex-col gap-3 sm:gap-4 overflow-y-auto pb-2" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); toForm(); } }}>
         {header}
         {title}
         <div className="flex-none rounded-[18px] px-4 py-1.5 text-sm font-medium tabular-nums" style={{ background: s.card, border: `2px solid ${s.hairline}`, opacity: left > 0 ? 1 : 0.5 }}>
@@ -151,7 +152,7 @@ export default function TradePanel({
           <Line label="Highest price per share" value={formatPrice(p.maxPriceUsd)} />
           <Line label="Fee, included" value={formatDollars(p.feeUsd)} />
           <Line label="You pay" value={`${formatDollars(p.totalUsd)} in ${p.token}`} strong />
-          <Line label="Network cost" value={`about ${p.networkCostSol} SOL`} />
+          <p data-testid="sol-cost" className="py-1.5" style={{ color: theme.text.inkQuiet }}>Uses up to {p.networkCostSol} SOL; over half comes back when the order closes.</p>
           <div className="mt-1 flex justify-between gap-4 py-2" style={{ borderTop: `1.5px solid ${s.hairline}` }}>
             <span className="font-bold">Pays out if {word}</span>
             <span className="font-extrabold" style={{ color: theme.text.yes }}>{formatDollars(p.payoutUsd)}</span>
@@ -167,7 +168,7 @@ export default function TradePanel({
               type="button"
               data-testid="trade-confirm"
               disabled={!wallet.address || order.running}
-              onClick={() => wallet.address && order.confirm({ wallet: wallet.address, marketId: market.marketId, side: p.side, amountUsd: p.totalUsd, market: p.market, outcome: p.outcome })}
+              onClick={() => wallet.address && order.confirm({ wallet: wallet.address, marketId: market.marketId, side: p.side, amountUsd: p.totalUsd, market: p.market, outcome: isPlainYes(p.outcome) ? "" : p.outcome })}
               className={primary}
               style={buy}
             >
@@ -237,7 +238,7 @@ export default function TradePanel({
         </div>
         <div className="grid grid-cols-3 gap-2">
           {QUICK.map((q) => (
-            <button key={q} type="button" data-testid={`quick-${q}`} disabled={loading} onClick={() => { setText(String(q)); toForm(); }} className="h-10 cursor-pointer rounded-full text-[15px] font-bold" style={amount === q ? { background: s.navyButton, color: theme.text.onDark } : { background: s.softButton }}>${q}</button>
+            <button key={q} type="button" data-testid={`quick-${q}`} disabled={loading} onClick={() => { setText(String(q)); toForm(); }} className="h-11 cursor-pointer rounded-full text-[15px] font-bold" style={amount === q ? { background: s.navyButton, color: theme.text.onDark } : { background: s.softButton }}>${q}</button>
           ))}
         </div>
       </div>
