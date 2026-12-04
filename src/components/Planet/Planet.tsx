@@ -15,6 +15,7 @@ import { addLights, makeHalo, makeStars, planetMaterial, planetUniforms } from "
 import { makeMarker, MarkerField, markerTop, zoomScale, type Marker, type MarkerData, type MarkerView } from "./markers";
 import { EASE, Tweens } from "./motion";
 import { loadWorld, type World } from "./world";
+import type { FillMoment } from "@/components/Trade/useFillMoment";
 
 const D = Math.PI / 180;
 
@@ -61,6 +62,8 @@ const AMBIENT_MS = 1200; // with nothing else moving, the small loops (bobbing, 
 const AMBIENT_FADE_S = 0.4;
 const RIPPLE_S = 1.4;
 const RIPPLE_CALM_S = 0.3;
+const FILL_MS = 1600; // an order filled: bounce, rings, sparks and a flash of the land
+const FILL_CALM_MS = 400;
 const RECLUSTER = 0.05; // when the planet's size on screen changed this much
 const PHONE_MARKERS = 25;
 const SLOW_FRAME_MS = 14;
@@ -108,6 +111,8 @@ export type PlanetProps = {
   ripples: string[];
   /** A new number brings the whole world back into view. */
   reset: number;
+  /** An order just filled in the open country. */
+  moment: FillMoment | null;
   onZoomed: (zoomed: boolean) => void;
   /** The first time the planet is dragged. */
   onDragged: () => void;
@@ -403,7 +408,7 @@ export default function Planet(props: Inner) {
       for (const m of markers) {
         if (!m.members.length || !m.aim.up || m.column < 0.5 || m.facing < 0.2) continue;
         const p = onScreen(m, 0.07);
-        if (p.x < BADGE_MARGIN_PX || p.x > W - 2 * BADGE_MARGIN_PX) continue;
+        if (p.x < BADGE_MARGIN_PX || p.x > (selectedCode && !mobile ? W - PANEL_SPACE_PX : W) - 2 * BADGE_MARGIN_PX) continue;
         const b = badge(n++);
         const text = `+${m.members.length}`;
         if (b.textContent !== text) b.textContent = text;
@@ -416,7 +421,7 @@ export default function Planet(props: Inner) {
         const p = onScreen(show, 0.075);
         label.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, calc(-100% - 14px))`;
       }
-      label.dataset.show = String(!!show);
+      if (label.dataset.show !== String(!!show)) label.dataset.show = String(!!show);
     };
 
     // ---------- gestures ----------
@@ -577,6 +582,9 @@ export default function Planet(props: Inner) {
     let started: string | null = null; // the start country already turned to
     let rippleList = propsRef.current.ripples;
     let rippleAt = -1e9;
+    let moment = propsRef.current.moment;
+    let filledAt = -1e9;
+    const fillLength = () => (calm.matches ? FILL_CALM_MS : FILL_MS) / 1000;
     const rippleLength = () => (calm.matches ? RIPPLE_CALM_S : RIPPLE_S);
     let onPage = true; // scrolled into view
     const frames = { drawn: 0, log: null as { work: number; full: number; gap: number }[] | null };
@@ -640,6 +648,22 @@ export default function Planet(props: Inner) {
         if (!calm.matches) for (const c of rippleList) { const m = byCode.get(c); if (m) tw.steps(m, "bump", [[1, 140, EASE.glide], [0, 360, EASE.pop]]); }
       }
 
+      if (p.moment !== moment) {
+        moment = p.moment;
+        const m = selectedCode && byCode.get(selectedCode);
+        if (m && moment?.kind === "filled") {
+          filledAt = t;
+          if (!calm.matches) {
+            tw.steps(m, "bounce", [[1.3, 180, EASE.glide], [1, 520, EASE.pop]]);
+            tw.steps(uniforms.uFlash, "value", [[1, 120, EASE.glide], [0, 600, EASE.glide]]);
+          }
+        } else if (m && !calm.matches) {
+          // Partly filled: one quiet ripple.
+          rippleList = [m.code];
+          rippleAt = t;
+        }
+      }
+
       // The planet's own motion.
       if (!landed && !calm.matches) cam.spin += LOADING_TURN * dt;
       if (!drag && !pinch) {
@@ -687,6 +711,7 @@ export default function Planet(props: Inner) {
         dt, t, radiusPx: R, maxVolume, selected: selectedCode, calm: calm.matches, ambient,
         camera: spin.worldToLocal(tmp.copy(camera.position)).clone(),
         ripple: { codes: rippleList, p: Math.min(1, (t - rippleAt) / rippleLength()) },
+        fillMs: t - filledAt < fillLength() ? (t - filledAt) * 1000 : null,
       });
 
       halo.strength.value = 1 + 0.06 * ambient * Math.sin((t * Math.PI * 2) / 7);
@@ -712,7 +737,7 @@ export default function Planet(props: Inner) {
         }
       }
 
-      const changed = changing || tw.busy || !landed || vx || vy || cam.zoom !== zoomTarget || cam.turning > 0 || t - rippleAt < rippleLength() || (landed && markers.length > 0 && clusteredAt === 0);
+      const changed = changing || tw.busy || !landed || vx || vy || cam.zoom !== zoomTarget || cam.turning > 0 || t - rippleAt < rippleLength() || t - filledAt < fillLength() || (landed && markers.length > 0 && clusteredAt === 0);
       if (changed) lastMoved = idle;
       const loops = !calm.matches && idle - Math.max(lastMoved, lastSeen) < AMBIENT_MS;
       ambient = Math.min(1, Math.max(0, ambient + (loops ? dt : -dt) / AMBIENT_FADE_S));
@@ -785,7 +810,7 @@ export default function Planet(props: Inner) {
           folded: markers.filter((m) => m.inFilter && m.view.events > 0 && m.folded).length,
           up: markers.filter((m) => m.column > 0.5 && m.facing > 0).length,
         }),
-        markers: () => markers.map((m) => ({ code: m.code, name: m.name, lat: m.lat, lng: m.lng, category: m.view.category, volume: m.view.volume24hUsd, members: m.members, folded: m.folded, inFilter: m.inFilter, up: m.aim.up, leader: m.leader, column: m.column, pad: m.pad, icon: m.icon, size: m.recede * m.hover * m.press, facing: m.facing, rings: t - rippleAt < rippleLength() && rippleList.includes(m.code) })),
+        markers: () => markers.map((m) => ({ code: m.code, name: m.name, lat: m.lat, lng: m.lng, category: m.view.category, volume: m.view.volume24hUsd, members: m.members, folded: m.folded, inFilter: m.inFilter, up: m.aim.up, leader: m.leader, column: m.column, pad: m.pad, icon: m.icon, size: m.recede * m.hover * m.press * m.bounce, facing: m.facing, rings: t - rippleAt < rippleLength() && rippleList.includes(m.code) })),
         setView: (lat: number, lon: number, z = 1) => {
           tw.drop(cam, "tilt", "spin", "zoom", "hop");
           Object.assign(cam, { hop: 0, tilt: lat * D, spin: -Math.PI / 2 - lon * D });

@@ -62,6 +62,8 @@ export type Position = {
   valueUsd: number | null; // null once the market has closed
 };
 
+export const BROWSING_ONLY = "Trading isn't available in your region. Prices, volumes and every market stay open to explore.";
+
 /** 95.4¢: one decimal when it matters. */
 export const formatPrice = (usd: number) => `${Math.round(usd * 1000) / 10}¢`;
 export const formatDollars = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

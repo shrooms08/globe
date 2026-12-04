@@ -32,6 +32,93 @@ body {
     opacity: 0;
   }
 }
+/* One view in the side panel taking over from another, from the right or (going back) the left. */
+.push {
+  animation: push 320ms var(--glide) backwards;
+}
+@keyframes push {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from));
+  }
+}
+
+/* An order under way. */
+.appear {
+  animation: fade 240ms var(--glide) backwards;
+}
+.bar {
+  transform-origin: left;
+  transition: transform 260ms var(--glide);
+}
+.bar-active {
+  animation: bar 1200ms linear infinite;
+}
+@keyframes bar {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+.spinner {
+  animation: spin 800ms linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.nudge {
+  animation: nudge 1000ms ease-in-out infinite;
+}
+@keyframes nudge {
+  50% {
+    transform: translateX(3px);
+  }
+}
+.pop {
+  animation: pop var(--pop-ms) var(--glide) backwards;
+}
+@keyframes pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+/* An order's outcome: the words are readable from the first frame, they only move into place. */
+.rise {
+  animation: rise 380ms var(--glide) var(--wait, 0ms) backwards;
+}
+@keyframes rise {
+  from {
+    transform: translateY(8px);
+  }
+}
+.confetti {
+  opacity: 0;
+  animation: confetti 900ms var(--glide);
+}
+@keyframes confetti {
+  0% {
+    opacity: 1;
+    transform: scale(0.5);
+  }
+  60% {
+    opacity: 1;
+    transform: translate(calc(var(--dx) * 0.85), var(--dy)) rotate(calc(var(--r) * 0.7));
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), calc(var(--dy) + 46px)) rotate(var(--r)) scale(0.9);
+  }
+}
+
 /* Home overlays that step aside for a country. */
 .overlay {
   transition: opacity 220ms linear, visibility 220ms linear;
@@ -82,8 +169,21 @@ body {
     opacity: 0;
   }
 }
+/* Not inherited, so that moving the sheet doesn't restyle everything in it. */
+@property --down {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --hidden {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 0px;
+}
 @media (max-width: 39.999rem) {
   .panel {
+    contain: layout;
+    will-change: transform;
     --sheet-gap: calc(env(safe-area-inset-top) + 68px);
     inset: var(--sheet-gap) 0 0;
     border-radius: 28px 28px 0 0;
@@ -125,7 +225,11 @@ body {
 .squish {
   transition: transform 140ms var(--glide);
 }
-.squish:active {
+.preset {
+  transition: transform 90ms var(--glide), background-color 160ms var(--glide), color 160ms var(--glide);
+}
+.squish:active,
+.preset:active {
   transform: scale(0.94);
 }
 .row {
@@ -147,6 +251,76 @@ body {
   transform: translateY(2px);
   box-shadow: 0 1px 0 var(--edge);
   transition-duration: 90ms;
+}
+
+.menu {
+  transform-origin: top right;
+  animation: menu 200ms var(--glide) backwards;
+}
+.menu[data-leaving="true"] {
+  animation: menu-out 140ms var(--exit) forwards;
+}
+@keyframes menu {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+@keyframes menu-out {
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+.menu-row {
+  transition: background-color 140ms;
+}
+@media (hover: hover) {
+  .menu-row:hover {
+    background: var(--hover);
+  }
+}
+.caret {
+  transition: transform 200ms var(--glide);
+}
+.caret[data-up="true"] {
+  transform: rotate(180deg);
+}
+
+/* "What moved": a column beside the planet where there is room for one, otherwise a row above the chips. */
+@media (min-width: 1200px) and (min-aspect-ratio: 3 / 2) and (min-height: 620px) {
+  .moved {
+    position: fixed;
+    left: 36px;
+    top: 184px;
+    width: clamp(240px, calc(50vw - 39vh - 42px), 330px);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 0;
+    overflow: visible;
+  }
+  .moved .mover {
+    width: auto;
+    height: 68px;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 12px;
+    padding: 0 14px 0 12px;
+    border-radius: 20px;
+    --edge-h: 3px;
+  }
+  .moved .wide {
+    display: flex;
+  }
+  .moved .narrow {
+    display: none;
+  }
+}
+@media (hover: hover) {
+  .mover:hover {
+    background: var(--hover) !important;
+    border-color: var(--hover-line) !important;
+  }
 }
 
 /* The label over a hovered marker. */
@@ -244,9 +418,22 @@ body {
   .enter {
     animation: fade 200ms linear backwards;
   }
+  .push,
+  .pop,
+  .menu {
+    animation: fade 200ms linear backwards;
+  }
+  .menu[data-leaving="true"] {
+    animation: fade-out 140ms linear forwards;
+  }
   .enter[data-calm="none"],
   .skeleton,
-  .change {
+  .change,
+  .rise,
+  .confetti,
+  .bar-active,
+  .spinner,
+  .nudge {
     animation: none;
   }
   .panel {
@@ -258,18 +445,23 @@ body {
   }
   .press,
   .squish,
+  .preset,
+  .caret,
+  .bar,
   .row,
   .wallet-spot {
     transition: none;
   }
   .press:active:not(:disabled),
   .squish:active,
+  .preset:active,
   .row:has(> button:hover),
   .row:has(> button:active) {
     transform: none;
     box-shadow: 0 var(--edge-h, 3px) 0 var(--edge);
   }
-  .squish:active {
+  .squish:active,
+  .preset:active {
     box-shadow: none;
   }
   .press:hover:not(:disabled) {

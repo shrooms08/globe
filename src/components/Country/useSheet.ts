@@ -1,8 +1,8 @@
 "use client";
 
-// The country panel on phones: a sheet with three stops (motionGroups: "Mobile sheet"). It is always as tall as at its top
-// stop and slides up and down, so dragging only moves it. --down is how far it is pushed below the screen.
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
+// The side panel on phones: a sheet with three stops (motionGroups: "Mobile sheet"). It is always as tall as at its top stop
+// and slides up and down, so dragging only moves it: one transform, no layout. --down is how far it is pushed below the screen.
+import { startTransition, useCallback, useEffect, useRef, useState, type PointerEvent, type RefObject } from "react";
 import type { SheetStop } from "@/components/Planet/layout";
 
 const STOPS: SheetStop[] = ["peek", "half", "full"];
@@ -24,8 +24,9 @@ const DOWN: Record<SheetStop, string> = {
 /** How much of the sheet the content leaves free at the bottom. At its lowest stop, the content simply runs off the screen. */
 const hiddenAt = (stop: SheetStop) => DOWN[stop === "peek" ? "half" : stop];
 
+type Drag = { y: number; full: number; base: number; h: number; lastY: number; lastT: number; v: number; moved: boolean; handle: boolean };
+
 export function useSheet(panel: RefObject<HTMLElement | null>, stop: SheetStop, leaving: boolean, onStop: (s: SheetStop) => void, onClose: () => void) {
-  const heightOf = (s: SheetStop) => ({ peek: PEEK_PX, half: (window.innerHeight * HALF) / 100, full: panel.current?.offsetHeight ?? 0 })[s];
   const down = leaving ? "100%" : DOWN[stop];
   // The content ends at the bottom of the screen. Going down, it only shortens once the sheet has arrived.
   const [room, setRoom] = useState<SheetStop>(stop);
@@ -35,13 +36,13 @@ export function useSheet(panel: RefObject<HTMLElement | null>, stop: SheetStop, 
     return () => clearTimeout(t);
   }, [stop, room]);
 
-  const drag = useRef<{ y: number; base: number; h: number; lastY: number; lastT: number; v: number; moved: boolean; handle: boolean } | null>(null);
-  // Dragging writes to the panel itself: rendering the whole list again would cost the first frames.
+  const drag = useRef<Drag | null>(null);
+  // Moving the sheet writes to the panel itself, and the page hears about the new stop without holding up a frame.
   const set = (name: "--down" | "--hidden", value: string) => panel.current?.style.setProperty(name, value);
   const go = useCallback((s: SheetStop) => {
     panel.current?.style.setProperty("--down", DOWN[s]); // also when it snaps back to where it was
     setTimeout(() => panel.current?.style.setProperty("--hidden", hiddenAt(s)), MOVE_MS);
-    onStop(s);
+    startTransition(() => onStop(s));
   }, [panel, onStop]);
   const stepUp = () => go(stop === "peek" ? "half" : stop === "half" ? "full" : "half");
 
@@ -58,17 +59,21 @@ export function useSheet(panel: RefObject<HTMLElement | null>, stop: SheetStop, 
     if (d.h < PEEK_PX - CLOSE_BELOW_PX) return onClose();
     const v = performance.now() - d.lastT > STALE_MS ? 0 : d.v;
     const at = STOPS.indexOf(stop);
-    const near = STOPS.reduce((best, s) => (Math.abs(heightOf(s) - d.h) < Math.abs(heightOf(best) - d.h) ? s : best));
+    const heights = heightsIn(d.full);
+    const near = STOPS.reduce((best, s) => (Math.abs(heights[s] - d.h) < Math.abs(heights[best] - d.h) ? s : best));
     go(v < -FLICK ? STOPS[Math.min(2, at + 1)] : v > FLICK ? STOPS[Math.max(0, at - 1)] : near);
   };
-  /** For the top of the panel: the handle and the country's name. Buttons inside keep working. */
   const grip = {
+    /** Anything marked data-grip moves the sheet: the handle and the top of each view. Buttons inside keep working. */
     onPointerDown: (e: PointerEvent<HTMLElement>) => {
-      const button = (e.target as HTMLElement).closest("button");
+      const target = e.target as HTMLElement;
+      const button = target.closest("button");
       const handle = button?.dataset.testid === "sheet-handle";
-      if ((button && !handle) || !window.matchMedia("(max-width: 39.999rem)").matches) return;
+      if (!target.closest("[data-grip]") || (button && !handle) || !window.matchMedia("(max-width: 39.999rem)").matches) return;
       e.currentTarget.setPointerCapture(e.pointerId);
-      drag.current = { y: e.clientY, base: heightOf(stop), h: heightOf(stop), lastY: e.clientY, lastT: performance.now(), v: 0, moved: false, handle };
+      const full = e.currentTarget.offsetHeight; // measured once: reading it again while moving would force a layout each time
+      const base = heightsIn(full)[stop];
+      drag.current = { y: e.clientY, full, base, h: base, lastY: e.clientY, lastT: performance.now(), v: 0, moved: false, handle };
     },
     onPointerMove: (e: PointerEvent<HTMLElement>) => {
       const d = drag.current;
@@ -82,10 +87,9 @@ export function useSheet(panel: RefObject<HTMLElement | null>, stop: SheetStop, 
       d.v = (e.clientY - d.lastY) / Math.max(1, now - d.lastT);
       d.lastY = e.clientY;
       d.lastT = now;
-      const full = heightOf("full");
       const h = d.base - (e.clientY - d.y);
-      d.h = h > full ? full + (h - full) * PAST_FULL : h;
-      set("--down", `${full - d.h}px`);
+      d.h = h > d.full ? d.full + (h - d.full) * PAST_FULL : h;
+      set("--down", `${d.full - d.h}px`);
     },
     onPointerUp: end,
     onPointerCancel: end,
@@ -97,3 +101,5 @@ export function useSheet(panel: RefObject<HTMLElement | null>, stop: SheetStop, 
   };
   return { down, hidden: hiddenAt(room), grip, handle };
 }
+
+const heightsIn = (full: number): Record<SheetStop, number> => ({ peek: PEEK_PX, half: (window.innerHeight * HALF) / 100, full });

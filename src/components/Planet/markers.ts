@@ -55,6 +55,7 @@ export type Marker = MarkerData & {
   recede: number;
   hover: number;
   press: number;
+  bounce: number;
   bump: number;
   // eased in update()
   height: number;
@@ -77,7 +78,7 @@ export function makeMarker(d: MarkerData): Marker {
     phase: ((d.lat * 7 + d.lng * 3) % 6.28) + 6.28,
     view: d.all,
     inFilter: true, members: [], leader: null, folded: false, facing: 0, aim: { up: 0, pad: 0, recede: 1 },
-    column: 0, pad: 0, icon: 0, recede: 1, hover: 1, press: 1, bump: 0, height: 0, iconCategory: d.all.category,
+    column: 0, pad: 0, icon: 0, recede: 1, hover: 1, press: 1, bounce: 1, bump: 0, height: 0, iconCategory: d.all.category,
     pads: c.pad.clone(), columns: c.column.clone(), caps: c.cap.clone(),
   };
 }
@@ -97,9 +98,17 @@ export type Frame = {
   ambient: number;
   /** These countries' ripple, 0 to 1. */
   ripple: { codes: string[]; p: number };
+  /** ms since the selected country's order filled; null: not now. */
+  fillMs: number | null;
 };
 
 const PARTS_PER_RING = 2;
+// An order filled (fillTimeline): three rings one after the other, and hexes thrown up from the marker.
+const FILL_RINGS_MS = [0, 140, 280];
+const FILL_RING_MS = 1100;
+const SPARKS = 14;
+const SPARK_SIZE = 0.45; // of a pad
+const SPARK_COLOURS = [...CATEGORIES.slice(0, 6).map((c) => new THREE.Color(theme.category[c])), new THREE.Color(theme.planet.markerIcon)];
 const UP = new THREE.Vector3(0, 1, 0);
 const RIGHT = new THREE.Vector3(1, 0, 0);
 
@@ -121,6 +130,7 @@ export class MarkerField {
   private readonly lean = new THREE.Quaternion();
   private readonly flip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI);
   private readonly none = new THREE.Quaternion();
+  private readonly spinning = new THREE.Euler();
 
   constructor(capacity: number, phone: boolean) {
     const standard = (vertexColors: boolean) => new THREE.MeshStandardMaterial({ vertexColors, flatShading: true, roughness: 0.82, metalness: 0 });
@@ -134,7 +144,7 @@ export class MarkerField {
       return mesh;
     };
     const plain = standard(false);
-    this.discs = instanced(new THREE.CylinderGeometry(0.03, 0.034, PAD_H, 6).translate(0, PAD_H / 2, 0), plain, capacity * 2, true);
+    this.discs = instanced(new THREE.CylinderGeometry(0.03, 0.034, PAD_H, 6).translate(0, PAD_H / 2, 0), plain, capacity * 2 + SPARKS, true);
     this.columns = instanced(new THREE.CylinderGeometry(0.011, 0.015, 1, 6).translate(0, 0.5, 0), plain, capacity, true);
     const painted = standard(true);
     this.icons = Object.fromEntries(CATEGORIES.map((c) => [c, instanced(iconGeometry(c, phone), painted, capacity, false)])) as Record<MarkerCategory, THREE.InstancedMesh>;
@@ -155,6 +165,23 @@ export class MarkerField {
   private set(mesh: THREE.InstancedMesh, i: number, x: number, y: number, z: number, turn: THREE.Quaternion, sx: number, sy: number, sz: number) {
     this.local.compose(this.at.set(x, y, z), turn, this.by.set(sx, sy, sz)).premultiply(this.base);
     mesh.setMatrixAt(i, this.local);
+  }
+
+  /** Hexes flying up from the marker whose frame is this.base, falling back and shrinking away. */
+  private sparks(disc: number, ms: number, from: number): number {
+    const s = ms / 1000;
+    for (let i = 0; i < SPARKS; i++) {
+      const vary = ((i * 37) % 14) / 14;
+      const left = 1 - ms / (900 + vary * 200);
+      if (left <= 0) continue;
+      const a = (i / SPARKS) * Math.PI * 2 + vary * 0.4;
+      const out = (0.2 + vary * 0.15) * s;
+      this.lean.setFromEuler(this.spinning.set(s * vary * 8, s * 5, 0));
+      const size = SPARK_SIZE * Math.min(1, left * 2);
+      this.discs.setColorAt(disc, SPARK_COLOURS[i % SPARK_COLOURS.length]);
+      this.set(this.discs, disc++, Math.cos(a) * out, from + (0.7 + vary * 0.3) * s - 0.9 * s * s, Math.sin(a) * out, this.lean, size, size, size);
+    }
+    return disc;
   }
 
   /** Write every marker's instances. True while a colour or height is still changing. */
@@ -184,7 +211,7 @@ export class MarkerField {
       this.at.copy(m.dir).multiplyScalar(m.ground);
       m.facing = this.by.copy(f.camera).sub(this.at).normalize().dot(m.dir);
       const h = Math.min(1, Math.max(0, (m.facing - 0.05) / 0.3));
-      const size = scale * m.recede * m.hover * m.press * h * h * (3 - 2 * h);
+      const size = scale * m.recede * m.hover * m.press * m.bounce * h * h * (3 - 2 * h);
       if (size < 1e-3) continue;
 
       const column = Math.max(1e-4, m.height * m.column * (1 + 0.1 * m.bump));
@@ -226,6 +253,16 @@ export class MarkerField {
         const s = 1 + p * grow;
         this.set(this.rings, n.ring++, 0, PAD_H + 0.001, 0, this.none, s, 1, s);
       };
+      if (m.code === f.selected && f.fillMs !== null) {
+        if (f.calm) ring(1, 1, (1 - f.fillMs / FILL_RING_MS) * 0.85);
+        else {
+          for (const after of FILL_RINGS_MS) {
+            const p = (f.fillMs - after) / FILL_RING_MS;
+            if (p >= 0 && p < 1) ring(EASE.glide(p), 3.4, (1 - p) * 0.85);
+          }
+          n.disc = this.sparks(n.disc, f.fillMs, top + CAP_H + 0.03);
+        }
+      }
       if (m.code === f.selected && f.ambient > 0)
         for (let j = 0; j < PARTS_PER_RING; j++) {
           const p = (f.t / 2.2 + j / PARTS_PER_RING) % 1;

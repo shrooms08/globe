@@ -4,25 +4,37 @@
 // ("02 Country open"): wordmark, live counter, hint line and category chips on Home; the country panel,
 // a "Whole world" button and the chips while a country is open. Connect wallet sits top right (left of the panel).
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, type ComponentType } from "react";
 import Planet from "@/components/Planet";
-import CountryPanel from "@/components/Country/CountryPanel";
+import CountryPanel, { type Trade } from "@/components/Country/CountryPanel";
+import SidePanel from "@/components/Country/SidePanel";
 import { PANEL_SPACE_PX, type SheetStop } from "@/components/Planet/layout";
 import { theme, type MarkerCategory } from "@/theme";
-import { formatCount, toMarkerCategory, totalsFor, withThe, type GlobeFile, type Mover } from "@/lib/globe-data";
+import { toMarkerCategory, totalsFor, type GlobeFile, type Mover } from "@/lib/globe-data";
 import WalletButton from "@/components/Wallet/WalletButton";
-import { useWallet } from "@/components/Wallet/useWallet";
-import { orderName, STEP_TEXT, useOrder } from "@/components/Trade/useOrder";
+import { useWallet, type WalletState } from "@/components/Wallet/useWallet";
+import { useFillMoment } from "@/components/Trade/useFillMoment";
+import { orderName, STEP_TEXT, useOrder, type OrderControl } from "@/components/Trade/useOrder";
 import Counter from "./Counter";
 import Chips from "./Chips";
+import Hint from "./Hint";
 import { useGlobeData } from "./useGlobeData";
 import { useLinger } from "./useLinger";
 import { useRipples } from "./useRipples";
 import { useWhereAmI } from "./useWhereAmI";
+import { useWide } from "./useWide";
 import FlatWorld from "./FlatWorld";
+import WarmText from "./WarmText";
 import WhatMoved from "./WhatMoved";
+import YouAreIn from "./YouAreIn";
 
 const WalletPicker = dynamic(() => import("@/components/Wallet/WalletPicker"), { ssr: false });
+const PositionsPanel = dynamic(() => import("@/components/Wallet/PositionsPanel"), { ssr: false });
+
+/** A made-up order for looking at the trade screens: /?demo=filled, partial or none. Development only. */
+export type Demo = { order: Pick<OrderControl, "state" | "running" | "clear" | "cancel" | "confirm">; wallet: Partial<WalletState>; trade: Trade };
+export type DemoProps = { data: GlobeFile; onDemo: (d: Demo | null) => void; onOpen: (code: string) => void };
+const DemoOrder: ComponentType<DemoProps> | null = process.env.NODE_ENV === "production" ? null : dynamic(() => import("@/components/Trade/DemoOrder"), { ssr: false });
 
 const HINT_KEY = "globe-hint-gone";
 const PANEL_LEAVES_MS = 360;
@@ -35,14 +47,14 @@ const COUNTRY_GRADIENT = `radial-gradient(120% 95% at 35% 32%, ${skyGlow} 0%, ${
 
 function Wordmark() {
   return (
-    <div className="flex flex-col gap-[3px] sm:gap-1">
+    <div className="flex flex-col gap-[3px]">
       <span
-        className="text-[30px] leading-none tracking-[-0.02em] sm:text-[34px]"
+        className="text-[28px] leading-none tracking-[-0.02em] sm:text-[34px]"
         style={{ fontFamily: GABARITO, fontWeight: 800, color: theme.text.onDark }}
       >
         Globe
       </span>
-      <span className="text-[13px] sm:text-sm" style={{ fontFamily: FIGTREE, fontWeight: 600, color: theme.text.onDarkQuiet }}>
+      <span className="text-sm leading-none sm:text-base sm:leading-none" style={{ fontFamily: GABARITO, fontWeight: 700, color: theme.text.tagline, textShadow: `0 2px 0 ${theme.surface.navyButtonEdge}` }}>
         Trade the world
       </span>
     </div>
@@ -69,10 +81,14 @@ function WholeWorldButton({ onClick, testId, className }: { onClick: () => void;
 
 export default function HomeScreen({ initial }: { initial: GlobeFile }) {
   const { data, reconnecting } = useGlobeData(initial);
-  const wallet = useWallet();
-  const order = useOrder(wallet.sign);
+  const realWallet = useWallet();
+  const realOrder = useOrder(realWallet.sign);
+  const [demo, setDemo] = useState<Demo | null>(null);
+  const wallet = useMemo(() => (demo ? { ...realWallet, ...demo.wallet } : realWallet), [realWallet, demo]); // for the side panel
+  const order = useMemo(() => (demo ? { ...realOrder, ...demo.order } : realOrder), [realOrder, demo]);
+  const moment = useFillMoment(order);
   const { fills } = order;
-  const { reload } = wallet;
+  const { reload, positions, closePositions } = realWallet;
   useEffect(() => { if (fills) reload(); }, [fills, reload]);
   const [filter, setFilter] = useState<MarkerCategory | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -92,15 +108,16 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
     setHintGone(true);
   }, []);
 
-  const select = useCallback((code: string | null) => { setFocus(null); setSelected(code); }, []);
+  const select = useCallback((code: string | null) => { closePositions(); setFocus(null); setSelected(code); }, [closePositions]);
   const goHome = useCallback(() => select(null), [select]);
   const pick = useCallback((code: string | null) => { setSheet("peek"); select(code); }, [select]);
   const wholeWorld = () => (selected ? goHome() : setReset((n) => n + 1));
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") goHome(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") (positions ? closePositions : goHome)(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [goHome]);
+  }, [positions, closePositions, goHome]);
+  const pickMover = useCallback((m: Mover) => { closePositions(); setSheet("full"); setFocus(m); setSelected(m.code); }, [closePositions]);
 
   const counts = useMemo(() => {
     const c = { politics: 0, sports: 0, weather: 0, economics: 0, culture: 0, esports: 0, other: 0 } as Record<MarkerCategory, number>;
@@ -112,8 +129,16 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
   const open = selected !== null && data.countries.some((c) => c.code === selected);
   useEffect(() => { if (selected && !open) goHome(); }, [selected, open, goHome]);
 
-  const shown = useLinger(open ? selected : null, PANEL_LEAVES_MS); // the panel stays while it slides away
-  const panel = data.countries.some((c) => c.code === shown) ? shown : null;
+  // The side panel holds the open country and, over it, "Your positions". What it shows stays while it slides away.
+  // It renders after the planet has set off, in pieces, so the flight's first frames aren't held up.
+  const lastOpen = useDeferredValue(useLinger(open ? selected : null, PANEL_LEAVES_MS));
+  const country = data.countries.some((c) => c.code === lastOpen) ? lastOpen : null;
+  const lastPositions = useLinger(positions, PANEL_LEAVES_MS);
+  const list = positions ?? (open ? null : lastPositions);
+  const aside = open || positions !== null;
+  const wide = useWide();
+  const chipsAside = useDeferredValue(aside) && wide;
+  useEffect(() => { if (positions) setSheet("full"); }, [positions]);
   const back = open || zoomed;
 
   const chips = (className?: string) => (
@@ -134,7 +159,7 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
       ) : (
         <Planet
           data={data} filter={filter} selected={selected} onSelect={pick} sheet={sheet} start={here?.code ?? null} ripples={ripples}
-          reset={reset} onZoomed={setZoomed} onDragged={onDragged} onUnsupported={onUnsupported}
+          reset={reset} moment={moment} onZoomed={setZoomed} onDragged={onDragged} onUnsupported={onUnsupported}
         />
       )}
 
@@ -145,7 +170,7 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
           <Wordmark />
         </div>
         {back && <WholeWorldButton onClick={wholeWorld} testId="whole-world-mobile" className="flex sm:hidden" />}
-        <div className={`overlay self-center ${open ? "sm:invisible sm:opacity-0" : ""} ${open && sheet === "full" ? "max-sm:invisible max-sm:opacity-0" : ""}`}>
+        <div className={`overlay self-center ${aside ? "sm:invisible sm:opacity-0" : ""} ${aside && sheet === "full" ? "max-sm:invisible max-sm:opacity-0" : ""}`}>
           <Counter totals={totals} filter={filter} />
         </div>
         <div aria-hidden="true" className="hidden sm:block" />
@@ -153,29 +178,20 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
 
       {/* Where the visitor is: under the counter on mobile, under the wordmark on desktop (clear of the planet). */}
       {here && !reconnecting && !order.state && (
-        <div className="overlay" data-hidden={open}>
-        <button
-          type="button"
-          data-testid="you-are-here"
-          onClick={() => pick(here.code)}
-          className="enter absolute left-1/2 top-[calc(env(safe-area-inset-top)+134px)] z-[3] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 cursor-pointer truncate rounded-full px-3.5 py-1.5 text-[13px] max-sm:min-h-11 sm:left-9 sm:top-[92px] sm:max-w-none sm:translate-x-0 sm:text-sm"
-          style={{ ["--wait" as string]: "800ms", background: theme.surface.chip, border: `1.5px solid ${theme.surface.chipBorder}`, color: theme.text.onDark, fontFamily: FIGTREE, fontWeight: 600 }}
-        >
-          You are in {withThe(here.name)} · {formatCount(here.activeEvents)} live market{here.activeEvents === 1 ? "" : "s"}
-          {where?.tradingAllowed === false && " · browsing only"}
-        </button>
+        <div className="overlay" data-hidden={open || (aside && sheet === "full")}>
+          <YouAreIn name={here.name} events={here.activeEvents} canTrade={where?.tradingAllowed !== false} onGo={() => pick(here.code)} />
         </div>
       )}
 
       {/* Wallet: top right, or left of the panel while a country is open on desktop (screen 02). */}
       <div
         className="wallet-spot absolute right-[22px] top-[calc(env(safe-area-inset-top)+14px)] z-[5] sm:right-9 sm:top-7"
-        data-moved={open}
+        data-moved={aside}
         style={{ ["--aside" as string]: `${36 - PANEL_SPACE_PX - 12}px` }}
       >
-        <WalletButton wallet={wallet} fills={order.fills} />
+        <WalletButton wallet={realWallet} fills={order.fills} />
       </div>
-      {wallet.picking && <WalletPicker wallet={wallet} />}
+      {realWallet.picking && <WalletPicker wallet={realWallet} />}
 
       {/* An order under way (or its outcome) while its trade panel is closed, for example after a reload. */}
       {order.state && !order.shown && (
@@ -207,36 +223,41 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
         </div>
       )}
 
-      {back && <WholeWorldButton onClick={wholeWorld} testId="whole-world" className={`absolute bottom-8 left-9 z-[3] hidden sm:flex ${open ? "" : "max-[1340px]:bottom-[168px]"}`} />}
+      {back && <WholeWorldButton onClick={wholeWorld} testId="whole-world" className={`absolute bottom-8 left-9 z-[3] hidden sm:flex ${aside ? "" : "max-[1340px]:bottom-[100px] max-[960px]:bottom-[212px]"}`} />}
 
       {/* Wide screens keep the chips beside an open country: next to Whole world, left of the panel. */}
-      {open && (
+      {aside && chipsAside && (
         <div
-          className="fade-in pointer-events-none absolute bottom-7 left-[204px] right-[var(--panel-space)] z-[3] hidden sm:flex"
+          className="fade-in pointer-events-none absolute bottom-7 left-[204px] right-[var(--panel-space)] z-[3] flex"
           style={{ ["--panel-space" as string]: `${PANEL_SPACE_PX + 12}px` }}
         >
           {chips("min-w-0 flex-1")}
         </div>
       )}
-      {panel && (
-        <CountryPanel
-          data={data} code={panel} leaving={!open} filter={filter} onFilter={setFilter} wallet={wallet} order={order} canTrade={where?.tradingAllowed !== false}
-          focus={focus} sheet={sheet} onSheet={setSheet} onClose={goHome} onSelect={select}
-        />
+      {(country || list) && (
+        <SidePanel
+          testId={list ? "positions-panel" : "country-panel"} label={list ? "Your positions" : `${data.countries.find((c) => c.code === country)?.name} markets`}
+          leaving={!aside} stop={sheet} onStop={setSheet} onClose={positions ? closePositions : goHome}
+        >
+          {country && (
+            <div className={list ? "hidden" : "contents"}>
+              <CountryPanel
+                key={country} data={data} code={country} filter={filter} onFilter={setFilter} wallet={wallet} order={order} canTrade={where?.tradingAllowed !== false}
+                focus={focus} raised={sheet !== "peek"} startTrade={demo?.trade ?? null} onSheet={setSheet} onClose={goHome} onSelect={select}
+              />
+            </div>
+          )}
+          {list && realWallet.address && <PositionsPanel address={realWallet.address} fills={order.fills} on={list.on} onClose={closePositions} />}
+        </SidePanel>
       )}
+      <WarmText />
+      {DemoOrder && <DemoOrder data={data} onDemo={setDemo} onOpen={(code) => { setSheet("full"); select(code); }} />}
 
-      {/* Home bottom: what moved, category chips, and the hint below them, where no marker reaches. */}
-      <div data-hidden={open} className="overlay pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+10px)] z-[3] flex flex-col items-center gap-2.5">
-        <WhatMoved movers={data.movers} group={filter ?? "all"} onPick={(m) => { setSheet("full"); setFocus(m); setSelected(m.code); }} />
+      {/* Home bottom: the hint, what moved (beside the planet on wide screens), and the category chips. */}
+      <div data-hidden={aside} className="overlay pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+20px)] z-[3] flex flex-col items-center gap-3 sm:bottom-8 sm:gap-4">
+        {!flat && <Hint gone={hintGone} />}
+        <WhatMoved movers={data.movers} group={filter ?? "all"} onPick={pickMover} />
         {chips()}
-        {!flat && (
-          <div className="hint" data-hidden={hintGone}>
-            <span data-testid="hint" className="enter block rounded-full px-3 py-0.5 text-[12px] sm:text-[13px]" style={{ ["--rise" as string]: "6px", ["--wait" as string]: "1600ms", background: theme.background.deepSpace, fontFamily: FIGTREE, fontWeight: 600, color: theme.text.onDarkQuiet }}>
-              <span className="sm:hidden">Drag to spin · Tap a marker</span>
-              <span className="hidden sm:inline">Drag to spin · Taller markers traded more today</span>
-            </span>
-          </div>
-        )}
       </div>
     </>
   );

@@ -2,7 +2,7 @@
 
 // Category chips (01 Home / 01m Home mobile, bottom): All, Politics, Sports, Weather, Economics, Culture, More.
 // "More" opens Esports and Other. Each chip shows its event count. Selecting a chip filters the planet.
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { theme, type MarkerCategory } from "@/theme";
 import { CATEGORY_NAME, formatCount } from "@/lib/globe-data";
 import { CATEGORY_ICON, MORE_ICON } from "./icons";
@@ -60,7 +60,7 @@ function Chip({ label, count, icon, selected, onClick, ariaExpanded, testId, pla
   );
 }
 
-export default function Chips({
+export default memo(function Chips({
   allCount,
   counts,
   filter,
@@ -158,4 +158,4 @@ export default function Chips({
       </div>
     </div>
   );
-}
+});

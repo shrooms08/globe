@@ -3,7 +3,7 @@
 // One market row (screen 02): category icon tile, event title, "$X · 24h", YES price pill in cents.
 // Several open markets: the leading in-play outcome's name is shown and the pill is its YES price.
 // Clicking expands the row to its outcomes, each with Buy YES and Buy NO: 5 at first, then all of them.
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { theme } from "@/theme";
 import { formatCents, formatVolume, toMarkerCategory, type GlobeEvent, type GlobeMarket } from "@/lib/globe-data";
 import { inPlay, inPlayFirst, naturalOrder } from "@/lib/outcomes";
@@ -132,11 +132,11 @@ function Outcomes({ event, spotlight, onBuy }: { event: GlobeEvent; spotlight: s
   );
 }
 
-export default function MarketRow({ event, place, expanded, spotlight, onToggle, onBuy }: {
+export default memo(function MarketRow({ event, place, expanded, spotlight, onToggle, onBuy }: {
   event: GlobeEvent;
   /** In the list, for coming in one after the other. */
   place: number;
-  expanded: boolean; spotlight: string | null; onToggle: () => void; onBuy: (market: GlobeMarket, side: Side) => void;
+  expanded: boolean; spotlight: string | null; onToggle: (event: GlobeEvent) => void; onBuy: (event: GlobeEvent, market: GlobeMarket, side: Side) => void;
 }) {
   const cat = toMarkerCategory(event.category);
   const lead = inPlayFirst(event.markets)[0];
@@ -154,7 +154,7 @@ export default function MarketRow({ event, place, expanded, spotlight, onToggle,
     >
       <button
         type="button"
-        onClick={onToggle}
+        onClick={() => onToggle(event)}
         aria-expanded={expanded}
         className="grid w-full cursor-pointer items-center text-left"
         style={{ gridTemplateColumns: "40px minmax(0,1fr) auto", gap: 14, padding: "12px 12px 12px 14px", color: theme.text.ink }}
@@ -177,7 +177,7 @@ export default function MarketRow({ event, place, expanded, spotlight, onToggle,
         </div>
         {lead ? <Pill key={lead.marketId} usd={lead.yesPriceUsd} /> : <span style={{ font: `600 13px ${FIGTREE}`, color: theme.text.inkQuiet }}>Closed</span>}
       </button>
-      {expanded && <Outcomes event={event} spotlight={spotlight} onBuy={onBuy} />}
+      {expanded && <Outcomes event={event} spotlight={spotlight} onBuy={(market, side) => onBuy(event, market, side)} />}
     </div>
   );
-}
+});

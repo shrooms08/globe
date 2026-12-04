@@ -22,3 +22,14 @@ export function shortTitle(title: string): string {
 
 /** "December 31, 2026" -> "Dec 31, 2026". Other outcomes keep their full name. */
 export const shortOutcome = (title: string) => title.replace(new RegExp(`^${MONTH}(?= \\d)`, "i"), (m) => m.slice(0, 3));
+
+const LABEL = 40; // characters: two lines on a "What moved" card
+const OUTCOME = 22;
+const cut = (t: string, max: number) => (t.length <= max ? t : `${t.slice(0, max - 1).replace(/[\s,·]+\S*$/, "").replace(/(?:\s+(?:a|an|the|of|on|in|by|to|for|and|at))+$/i, "")}…`);
+
+/** The event first, then the outcome. A long title gives way before the outcome does. */
+export function moverLabel(eventTitle: string, outcome: string | null): string {
+  if (!outcome) return shortTitle(eventTitle);
+  const end = cut(shortOutcome(outcome), OUTCOME);
+  return `${cut(shortTitle(eventTitle), LABEL - 3 - end.length)} · ${end}`;
+}

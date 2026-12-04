@@ -24,9 +24,10 @@ export type WalletState = {
   disconnect: () => void;
   sign: (address: string, transaction: string) => Promise<string>;
   reload: () => void; // balances, after a fill
-  /** Open the wallet menu on this position; null: no position in particular. */
-  position: PositionKey | null;
-  showPosition: (p: PositionKey | null) => void;
+  /** "Your positions" is open, perhaps on one of them. */
+  positions: { on: PositionKey | null } | null;
+  showPositions: (on: PositionKey | null) => void;
+  closePositions: () => void;
 };
 export type PositionKey = { marketId: string; side: Side };
 
@@ -35,7 +36,7 @@ export function useWallet(): WalletState {
   const [balances, setBalances] = useState<WalletBalances | null>(null);
   const [reads, setReads] = useState(0);
   const [picking, setPicking] = useState(false);
-  const [position, showPosition] = useState<PositionKey | null>(null);
+  const [positions, setPositions] = useState<WalletState["positions"]>(null);
   const session = useRef<Session | null>(null);
 
   const setAddress = useCallback((a: string | null) => {
@@ -43,6 +44,7 @@ export function useWallet(): WalletState {
     if (a) return;
     session.current = null;
     remember(null);
+    setPositions(null);
   }, []);
   const connected = useCallback((s: Session) => {
     session.current = s;
@@ -61,6 +63,8 @@ export function useWallet(): WalletState {
   const reload = useCallback(() => setReads((n) => n + 1), []);
   const openPicker = useCallback(() => setPicking(true), []);
   const closePicker = useCallback(() => setPicking(false), []);
+  const showPositions = useCallback((on: PositionKey | null) => setPositions({ on }), []);
+  const closePositions = useCallback(() => setPositions(null), []);
 
   // Reconnect quietly to the wallet used last time, once the planet has had its first frames.
   useEffect(() => {
@@ -93,8 +97,8 @@ export function useWallet(): WalletState {
   }, [address, reads]);
 
   return useMemo(
-    () => ({ address, balances, picking, openPicker, closePicker, connected, setAddress, disconnect, sign, reload, position, showPosition }),
-    [address, balances, picking, openPicker, closePicker, connected, setAddress, disconnect, sign, reload, position],
+    () => ({ address, balances, picking, openPicker, closePicker, connected, setAddress, disconnect, sign, reload, positions, showPositions, closePositions }),
+    [address, balances, picking, openPicker, closePicker, connected, setAddress, disconnect, sign, reload, positions, showPositions, closePositions],
   );
 }
 
