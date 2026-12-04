@@ -2,7 +2,7 @@
 // or "20°C, 21°C") read in ascending order; anything else keeps the order it came in, highest YES price first. Jupiter
 // doesn't label ladders, so they are recognised from the titles: every outcome must fit, or the event isn't one.
 
-import type { GlobeMarket } from "./globe-data.ts";
+import type { GlobeEvent, GlobeMarket } from "./globe-data.ts";
 
 /** YES from 2 to 98 cents, as shown on screen. Anything else is nearly settled. */
 export const inPlayPrice = (usd: number) => {
@@ -12,8 +12,28 @@ export const inPlayPrice = (usd: number) => {
 export const inPlay = (m: GlobeMarket) => inPlayPrice(m.yesPriceUsd);
 /** The only outcome of a plain yes-or-no market: its name adds nothing. */
 export const isPlainYes = (title: string) => /^yes$/i.test(title);
+const cents = (m: GlobeMarket) => Math.round(m.yesPriceUsd * 100);
+const highest = (markets: GlobeMarket[]) => markets.reduce<GlobeMarket | null>((best, m) => (best && best.yesPriceUsd >= m.yesPriceUsd ? best : m), null);
+
 /** In-play outcomes before nearly settled ones; the order within each group stays. */
 export const inPlayFirst = (markets: GlobeMarket[]) => [...markets.filter(inPlay), ...markets.filter((m) => !inPlay(m))];
+
+/**
+ * The outcome that speaks for an event: one above 98 cents as good as settles it, otherwise the highest still in play leads.
+ * label: null when there is only one outcome and it isn't settled.
+ */
+export function leader({ markets, openMarkets }: Pick<GlobeEvent, "markets" | "openMarkets">): { market: GlobeMarket; label: string | null } | null {
+  const settled = highest(markets.filter((m) => cents(m) > 98));
+  if (settled) return { market: settled, label: `Nearly settled: ${settled.title}` };
+  const leading = highest(markets.filter(inPlay));
+  const market = leading ?? markets[0];
+  return market ? { market, label: openMarkets < 2 ? null : leading ? `Leading: ${leading.title}` : "Nearly settled" } : null;
+}
+/** The outcomes to keep when only a few are sent: the leader, then those in play. */
+export function leaderFirst(markets: GlobeMarket[]): GlobeMarket[] {
+  const first = leader({ markets, openMarkets: markets.length })?.market;
+  return first ? [first, ...inPlayFirst(markets).filter((m) => m !== first)] : markets;
+}
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const RECENT_MS = 60 * 86_400_000; // a date that passed this recently can still be waiting to settle

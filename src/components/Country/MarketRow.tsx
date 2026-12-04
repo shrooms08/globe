@@ -1,12 +1,12 @@
 "use client";
 
 // One market row (screen 02): category icon tile, event title, "$X · 24h", YES price pill in cents.
-// Several open markets: the leading in-play outcome's name is shown and the pill is its YES price.
+// The outcome that leads, or has nearly settled it, is named, and the pill is its YES price.
 // Clicking expands the row to its outcomes, each with Buy YES and Buy NO: 5 at first, then all of them.
 import { memo, useEffect, useRef, useState } from "react";
 import { theme } from "@/theme";
 import { formatCents, formatVolume, toMarkerCategory, type GlobeEvent, type GlobeMarket } from "@/lib/globe-data";
-import { inPlay, inPlayFirst, naturalOrder } from "@/lib/outcomes";
+import { inPlay, inPlayFirst, leader, naturalOrder } from "@/lib/outcomes";
 import type { Side } from "@/lib/trade";
 import { CATEGORY_ICON } from "@/components/Home/icons";
 import Roll from "@/components/Home/Roll";
@@ -139,7 +139,7 @@ export default memo(function MarketRow({ event, place, expanded, spotlight, onTo
   expanded: boolean; spotlight: string | null; onToggle: (event: GlobeEvent) => void; onBuy: (event: GlobeEvent, market: GlobeMarket, side: Side) => void;
 }) {
   const cat = toMarkerCategory(event.category);
-  const lead = inPlayFirst(event.markets)[0];
+  const lead = leader(event);
   const several = event.openMarkets > 1;
   const s = theme.surface;
   return (
@@ -166,16 +166,16 @@ export default memo(function MarketRow({ event, place, expanded, spotlight, onTo
         </div>
         <div className="flex min-w-0 flex-col" style={{ gap: 3 }}>
           <span style={{ font: `700 15px/1.25 ${FIGTREE}`, textWrap: "pretty" }}>{event.title}</span>
-          {several && lead && (
+          {lead?.label && (
             <span data-testid="leading-outcome" className="truncate" style={{ font: `600 13px ${FIGTREE}`, color: theme.text.ink }}>
-              {inPlay(lead) ? `Leading: ${lead.title}` : "Nearly settled"}
+              {lead.label}
             </span>
           )}
           <span style={{ font: `500 13px ${FIGTREE}`, color: theme.text.inkQuiet, fontVariantNumeric: "tabular-nums" }}>
             {formatVolume(event.volume24hUsd)} · 24h{several ? ` · ${event.openMarkets} outcomes` : ""}
           </span>
         </div>
-        {lead ? <Pill key={lead.marketId} usd={lead.yesPriceUsd} /> : <span style={{ font: `600 13px ${FIGTREE}`, color: theme.text.inkQuiet }}>Closed</span>}
+        {lead ? <Pill key={lead.market.marketId} usd={lead.market.yesPriceUsd} /> : <span style={{ font: `600 13px ${FIGTREE}`, color: theme.text.inkQuiet }}>Closed</span>}
       </button>
       {expanded && <Outcomes event={event} spotlight={spotlight} onBuy={(market, side) => onBuy(event, market, side)} />}
     </div>

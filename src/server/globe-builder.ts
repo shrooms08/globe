@@ -7,7 +7,7 @@
 // "Lowest temperature" or "Precipitation" -> "weather".
 
 import type { CountryFile, GlobeEvent, GlobeFile, GlobeMarket } from "../lib/globe-data.ts";
-import { inPlayFirst } from "../lib/outcomes.ts";
+import { leaderFirst } from "../lib/outcomes.ts";
 import { COUNTRY_CENTRES } from "./country-centres.ts";
 import { isUnclear, outcomeLabel } from "./outcome-label.ts";
 import { findPlaces, isMultiLegJupiter, jupiterTagInput, tagEvent, tokenize } from "./tagging.ts";
@@ -140,7 +140,7 @@ export type GEvent = {
   loose: Set<string>; // outcomes whose buy and sell price are too far apart for the price to mean much
 };
 
-/** Event shape shared by globe.json topEvents (3 markets, the in-play leader first) and countries/<CODE>.json (all open markets). */
+/** Event shape shared by globe.json topEvents (3 markets, the leader first) and countries/<CODE>.json (all open markets). */
 export const eventOut = (e: GEvent, marketLimit?: number): GlobeEvent => ({
   eventId: e.eventId,
   title: e.title,
@@ -149,7 +149,7 @@ export const eventOut = (e: GEvent, marketLimit?: number): GlobeEvent => ({
   closeTime: e.closeTime,
   fetchedAt: e.fetchedAt,
   openMarkets: e.markets.length,
-  markets: marketLimit ? inPlayFirst(e.markets).slice(0, marketLimit) : e.markets,
+  markets: marketLimit ? leaderFirst(e.markets).slice(0, marketLimit) : e.markets,
 });
 const byVolume = (a: GEvent, b: GEvent) => b.volume24hUsd - a.volume24hUsd || a.eventId.localeCompare(b.eventId);
 

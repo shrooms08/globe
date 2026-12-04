@@ -3,7 +3,7 @@
 
 import type { MarkerCategory } from "../theme.ts";
 import { toMarkerCategory, type LiveEvent, type LivePrices } from "../lib/globe-data.ts";
-import { inPlayFirst } from "../lib/outcomes.ts";
+import { leaderFirst } from "../lib/outcomes.ts";
 import { openMarkets } from "./globe-builder.ts";
 import { fetchEvent, jupiterQueue } from "./jupiter.ts";
 import { getCountry, getData } from "./store.ts";
@@ -80,7 +80,7 @@ export async function livePrices(code: string, category: MarkerCategory | null, 
     if (entry.loading) pending++;
     const live = entry.event;
     if (e === expanded) events.push(live && live.fetchedAt > e.fetchedAt ? live : { eventId, fetchedAt: e.fetchedAt, openMarkets: e.openMarkets, markets: e.markets });
-    else if (live) events.push(only ? live : { ...live, markets: inPlayFirst(live.markets).slice(0, 3) });
+    else if (live) events.push(only ? live : { ...live, markets: leaderFirst(live.markets).slice(0, 3) });
   }
   return { code, category, pending, events };
 }

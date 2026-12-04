@@ -55,7 +55,7 @@ export function CountryCard({ country, symbol }: { country: GlobeCountry; symbol
   const name = fit(readable(country.name), 590, 142, 0.92, [120, 108, 96, 84, 72, 62, 52, 46]);
   const top = topMarket(country);
   const title = top && fit(readable(top.event), 360, 102, 1.12, [30, 27, 24, 21]);
-  const leader = top?.outcome ? fit(readable(top.outcome), 360, 26, 1.2, [20, 18]) : null;
+  const leader = top?.label ? fit(readable(top.label), 360, 26, 1.2, [20, 18]) : null;
   return (
     <Canvas>
       {/* Keeps the words readable over any land. */}
