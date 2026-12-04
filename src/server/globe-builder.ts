@@ -137,8 +137,6 @@ export type GEvent = {
   markets: GlobeMarket[]; countries: string[]; recategorised: string;
   fetchedAt: string; // when these prices were fetched from Jupiter (ISO)
   // For "What moved" only (src/server/movers.ts); never published.
-  isLive: boolean;
-  beginsAt: number | null; // a match's start, in ms
   loose: Set<string>; // outcomes whose buy and sell price are too far apart for the price to mean much
 };
 
@@ -174,8 +172,6 @@ export function toGlobeEvent(ev: any, fetchedAt: string): GEvent | null {
     countries: secondary ? [primary, secondary] : [primary],
     recategorised,
     fetchedAt,
-    isLive: ev.isLive === true,
-    beginsAt: ev.beginAt ? Number(ev.beginAt) * 1000 : null,
     loose: new Set((ev.markets ?? []).filter((m: any) => !(m.pricing?.buyYesPriceUsd - (m.pricing?.sellYesPriceUsd ?? 0) <= MAX_GAP)).map((m: any) => m.marketId)),
   };
 }

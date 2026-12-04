@@ -10,12 +10,10 @@ import { loadHistory, pastPrices, recordPrices } from "./history.ts";
 const MIN_VOLUME_USD = 5_000;
 const MIN_POINTS = 3;
 const TOP = 5;
-const HOUR_MS = 60 * 60_000;
 const GROUPS: (MarkerCategory | "all")[] = ["all", "politics", "sports", "weather", "economics", "culture", "esports", "other"];
 
-/** A match under way, or starting within 3 hours. Jupiter's isLive misses many, so the start time counts too. */
-const isMatchNow = (e: GEvent, now: number) =>
-  e.isLive || (e.beginsAt !== null && e.beginsAt > now - 24 * HOUR_MS && e.beginsAt < now + 3 * HOUR_MS);
+// Their prices jump with every goal and every forecast, so they only appear under their own chips.
+const NOT_IN_ALL: MarkerCategory[] = ["sports", "esports", "weather"];
 
 type Candidate = { event: GEvent; category: MarkerCategory; mover: Omit<Mover, "code" | "name"> };
 
@@ -64,9 +62,7 @@ export async function updateMovers(events: GEvent[], now: number): Promise<Mover
   const past = pastPrices(now);
   const found = candidates(events, past);
   const inGroup = (g: MarkerCategory | "all") => (c: Candidate) =>
-    g === "all"
-      ? c.category !== "weather" && !((c.category === "sports" || c.category === "esports") && isMatchNow(c.event, now))
-      : c.category === g;
+    g === "all" ? !NOT_IN_ALL.includes(c.category) : c.category === g;
   const byCategory = Object.fromEntries(GROUPS.map((g) => [g, top(found.filter(inGroup(g)))])) as Movers["byCategory"];
 
   const prices = new Map<string, number>();

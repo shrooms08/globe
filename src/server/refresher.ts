@@ -5,6 +5,7 @@ import { buildSnapshot, toGlobeEvent, type GEvent } from "./globe-builder.ts";
 import { isOpenEvent, jupiterQueue, pullEvents, type JupiterError } from "./jupiter.ts";
 import { updateMovers } from "./movers.ts";
 import { getData, isRefreshing, replaceData, setLastRefresh, setRefreshing } from "./store.ts";
+import { openStorage } from "./storage.ts";
 import { UPSTREAM } from "./upstream.ts";
 
 const PROVIDER = "polymarket";
@@ -25,11 +26,11 @@ const intervalMs = () => {
 };
 /** For /api/health: never a path, a response body or a stack trace. */
 function plainReason(err: unknown): string {
-  const { status, code, message } = err as Partial<JupiterError> & { code?: string };
+  const { status, message } = err as Partial<JupiterError>;
   if (status === 429) return "Jupiter kept limiting requests for 3 minutes.";
   if (status === null) return "Jupiter couldn't be reached.";
   if (status) return `Jupiter answered with an error (HTTP ${status}).`;
-  return code ? "The new data couldn't be saved." : String(message).slice(0, 160);
+  return String(message).slice(0, 160);
 }
 const breathe = () => new Promise<void>((r) => setImmediate(r));
 
@@ -105,6 +106,7 @@ export async function startRefresher(): Promise<void> {
   // On a stop signal Next.js waits for open connections, and an open tab polling prices never lets go: the old server
   // would live on and share the Jupiter rate limit with the new one. Hosts usually kill after 10 seconds.
   for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => setTimeout(() => process.exit(0), 8_000));
+  await openStorage();
   const { globe } = await getData();
   const loop = async () => {
     setTimeout(loop, (await refreshOnce()) ? intervalMs() : RETRY_MS);

@@ -16,8 +16,10 @@ COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 COPY --from=build /app/node_modules/geoip-country/data ./node_modules/geoip-country/data
-# The server saves its copy of the live data here (DATA_DIR).
-RUN mkdir -p data/live && chown -R node:node data
-USER node
+# The server saves the live data and price history here, unless DATA_DIR says otherwise.
+RUN apk add --no-cache su-exec && mkdir -p data/live && chown -R node:node data
+COPY --chmod=755 docker-entrypoint.sh /
+# Starts as root, only to make a mounted data folder writable; the server itself runs as "node".
+ENTRYPOINT ["/docker-entrypoint.sh"]
 EXPOSE 3001
 CMD ["node", "server.js"]

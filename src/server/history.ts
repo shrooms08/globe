@@ -26,7 +26,7 @@ export async function loadHistory(): Promise<void> {
     for (const [at, length] of head.points) {
       const prices = new Uint16Array(length);
       Buffer.from(prices.buffer).set(raw.subarray(offset, (offset += length * 2)));
-      h.points.push({ at, prices });
+      if (Date.now() - at <= DAY_MS) h.points.push({ at, prices });
     }
     h.seenAt = head.seenAt;
     head.ids.forEach((id, slot) => (id === null ? h.free.push(slot) : h.slots.set(id, slot)));
@@ -35,6 +35,12 @@ export async function loadHistory(): Promise<void> {
     Object.assign(h, { slots: new Map(), seenAt: [], free: [], points: [] });
   }
   shared.__priceHistory = h;
+}
+
+/** For /api/health. */
+export function historyStatus(now: number) {
+  const points = shared.__priceHistory?.points.filter((p) => now - p.at <= DAY_MS) ?? [];
+  return { points: points.length, windowMinutes: points.length ? Math.round((now - points[0].at) / 60_000) : 0 };
 }
 
 /** How far back the prices go from `now`, up to 24 hours, with each outcome's first and latest price in that time. */

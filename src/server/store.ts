@@ -72,13 +72,20 @@ export async function getCountry(code: string): Promise<CountryFile | undefined>
   return file ? (countries[code] = file) : have;
 }
 
-/** Swap in a completed refresh, then save it. The old file is replaced only once the new one is fully written. */
+/**
+ * Swap in a completed refresh, then save it. The old file is replaced only once the new one is fully written. A failed
+ * save doesn't fail the refresh: the new data is in use either way.
+ */
 export async function replaceData(data: StoreData): Promise<void> {
   store.data = data;
   const file = path.join(dataDir(), "snapshot.json");
-  await mkdir(/*turbopackIgnore: true*/ dataDir(), { recursive: true });
-  await writeFile(/*turbopackIgnore: true*/ `${file}.tmp`, JSON.stringify(data));
-  await rename(/*turbopackIgnore: true*/ `${file}.tmp`, file);
+  try {
+    await mkdir(/*turbopackIgnore: true*/ dataDir(), { recursive: true });
+    await writeFile(/*turbopackIgnore: true*/ `${file}.tmp`, JSON.stringify(data));
+    await rename(/*turbopackIgnore: true*/ `${file}.tmp`, file);
+  } catch (err) {
+    console.error("[store] not saved:", (err as Error).message);
+  }
 }
 
 export const lastRefresh = () => store.lastRefresh ?? null;
