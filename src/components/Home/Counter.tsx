@@ -1,7 +1,8 @@
 // Live counter (01 Home, top centre; 01m Home mobile, under the wordmark):
-// live events · 24h volume · countries, for All or the chosen category.
-import { theme } from "@/theme";
-import { formatCompactUsd, formatCount, type Totals } from "@/lib/globe-data";
+// live events · 24h volume · countries, for All or the chosen category. Digits roll when they change.
+import { theme, type MarkerCategory } from "@/theme";
+import { CATEGORY_NAME, formatCompactUsd, formatCount, type Totals } from "@/lib/globe-data";
+import Roll from "./Roll";
 
 const FIGTREE = "var(--font-figtree), sans-serif";
 
@@ -9,19 +10,16 @@ function Sep() {
   return <span className="size-[3px] rounded-full sm:size-1" style={{ background: theme.surface.counterSeparator }} />;
 }
 
-export default function Counter({ totals }: { totals: Totals }) {
+export default function Counter({ totals, filter }: { totals: Totals; filter: MarkerCategory | null }) {
   const s = theme.surface;
+  const roll = (text: string) => <Roll text={text} color={theme.text.onDark} />;
   return (
     <div
       data-testid="counter"
-      className="flex h-9 items-center gap-2.5 whitespace-nowrap rounded-full px-4 text-[13px] sm:h-11 sm:gap-3 sm:px-5 sm:text-[15px]"
+      className="enter flex h-9 items-center gap-2.5 whitespace-nowrap rounded-full px-4 text-[13px] sm:h-11 sm:gap-3 sm:px-5 sm:text-[15px]"
       style={{
-        background: s.chip,
-        border: `1.5px solid ${s.chipBorder}`,
-        color: theme.text.onDark,
-        fontFamily: FIGTREE,
-        fontWeight: 600,
-        fontVariantNumeric: "tabular-nums",
+        ["--rise" as string]: "-8px", ["--wait" as string]: "200ms",
+        background: s.chip, border: `1.5px solid ${s.chipBorder}`, color: theme.text.onDark, fontFamily: FIGTREE, fontWeight: 600,
       }}
     >
       <span
@@ -29,14 +27,14 @@ export default function Counter({ totals }: { totals: Totals }) {
         style={{ background: s.live, ["--ring" as string]: s.liveRing }}
       />
       <span>
-        {formatCount(totals.events)} live<span className="hidden sm:inline"> events</span>
+        {roll(formatCount(totals.events))} {filter ? CATEGORY_NAME[filter].toLowerCase() : "live"}<span className="hidden sm:inline"> events</span>
       </span>
       <Sep />
       <span>
-        {formatCompactUsd(totals.volume24hUsd)} <span className="hidden sm:inline">traded </span>in 24h
+        {roll(formatCompactUsd(totals.volume24hUsd))} <span className="hidden sm:inline">traded </span>in 24h
       </span>
       <Sep />
-      <span>{formatCount(totals.countries)} countries</span>
+      <span>{roll(formatCount(totals.countries))} countries</span>
     </div>
   );
 }

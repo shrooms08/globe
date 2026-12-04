@@ -5,18 +5,176 @@ body {
   height: 100%;
 }
 
-/* Country panel (desktop) slides in from the right; bottom sheet (mobile) slides up. */
-@keyframes panel-in {
+/* Motion: the curves in design/premium/spec.json (the planet has the same ones in Planet/motion.ts). Distances, delays and
+   colours come from each element. With reduced motion things fade, change at once, or stay still. */
+:root {
+  --glide: cubic-bezier(0.22, 1, 0.36, 1);
+  --pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --exit: cubic-bezier(0.55, 0, 1, 0.45);
+  --sheet-ease: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Fades in while moving up by --rise (down when negative), after --wait. */
+.enter {
+  animation: enter var(--enter-ms, 360ms) var(--glide) var(--wait, 0ms) backwards;
+}
+@keyframes enter {
   from {
-    transform: translateX(28px);
+    opacity: 0;
+    transform: translateY(var(--rise, 10px));
+  }
+}
+.fade-in {
+  animation: fade 200ms linear backwards;
+}
+@keyframes fade {
+  from {
     opacity: 0;
   }
 }
-@keyframes sheet-in {
+/* Home overlays that step aside for a country. */
+.overlay {
+  transition: opacity 220ms linear, visibility 220ms linear;
+}
+.overlay[data-hidden="true"] {
+  opacity: 0;
+  visibility: hidden;
+}
+.hint[data-hidden="true"] {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 220ms var(--exit), visibility 220ms;
+}
+
+/* The wallet button makes room for the panel. */
+@media (min-width: 40rem) {
+  .wallet-spot {
+    transition: transform 420ms var(--glide);
+  }
+  .wallet-spot[data-moved="true"] {
+    transform: translateX(var(--aside));
+    transition-delay: 450ms;
+  }
+}
+
+/* The country panel: from the right on wide screens, a sheet on phones (moved by CountryPanel). */
+@media (min-width: 40rem) {
+  .panel {
+    box-shadow: 0 8px 0 var(--shadow);
+    animation: panel-in 420ms var(--glide) 450ms backwards;
+  }
+  .panel[data-settled="false"] {
+    --in: 450ms;
+  }
+  .panel[data-leaving="true"] {
+    animation: panel-out 220ms var(--exit) forwards;
+  }
+}
+@keyframes panel-in {
   from {
-    transform: translateY(48px);
+    transform: translateX(40px);
     opacity: 0;
   }
+}
+@keyframes panel-out {
+  to {
+    transform: translateX(40px);
+    opacity: 0;
+  }
+}
+@media (max-width: 39.999rem) {
+  .panel {
+    --sheet-gap: calc(env(safe-area-inset-top) + 68px);
+    inset: var(--sheet-gap) 0 0;
+    border-radius: 28px 28px 0 0;
+    padding-bottom: calc(env(safe-area-inset-bottom) + 16px + var(--hidden));
+    box-shadow: 0 -6px 0 var(--shadow);
+    transform: translateY(var(--down));
+    transition: transform 360ms var(--sheet-ease);
+    animation: sheet-in 360ms var(--sheet-ease) backwards;
+  }
+  .panel[data-dragging="true"] {
+    transition: none;
+  }
+  /* Shown while the sheet is pulled above its top stop. */
+  .panel::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 50dvh;
+    background: inherit;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+/* Buttons with a hard lower edge (--edge, --edge-h high) that flattens when pressed. */
+.press {
+  box-shadow: 0 var(--edge-h, 3px) 0 var(--edge);
+  transition: transform 90ms var(--glide), box-shadow 90ms var(--glide), filter 90ms var(--glide), background-color 200ms var(--glide),
+    border-color 200ms var(--glide), color 200ms var(--glide);
+}
+.press:active:not(:disabled) {
+  transform: translateY(var(--edge-h, 3px));
+  box-shadow: 0 1px 0 var(--edge);
+}
+.squish {
+  transition: transform 140ms var(--glide);
+}
+.squish:active {
+  transform: scale(0.94);
+}
+.row {
+  border: 2px solid var(--line);
+  box-shadow: 0 3px 0 var(--edge);
+  transition: transform 160ms var(--glide), box-shadow 160ms var(--glide), border-color 160ms var(--glide);
+}
+@media (hover: hover) {
+  .press:hover:not(:disabled) {
+    filter: brightness(var(--hover-light, 1.05));
+  }
+  .row:has(> button:hover) {
+    transform: translateY(-2px);
+    border-color: var(--line-hover);
+    box-shadow: 0 5px 0 var(--edge);
+  }
+}
+.row:has(> button:active) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--edge);
+  transition-duration: 90ms;
+}
+
+/* The label over a hovered marker. */
+.planet-label > * {
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 160ms var(--glide), transform 160ms var(--glide);
+}
+.planet-label[data-show="true"] > * {
+  opacity: 1;
+  transform: none;
+}
+
+/* A number whose digits roll (Roll.tsx): each digit is a strip of 0 to 9 behind a one-digit window. */
+.digit {
+  position: relative;
+  display: inline-block;
+  clip-path: inset(0);
+  color: transparent;
+}
+.digit::before {
+  content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9";
+  position: absolute;
+  inset: 0 0 auto;
+  white-space: pre;
+  color: var(--digit);
+  transform: translateY(calc(var(--n) * -10%));
+  transition: transform 420ms var(--glide);
 }
 
 /* A price that just changed gets a ring that fades out (colour from the theme via --flash). */
@@ -31,6 +189,30 @@ body {
     box-shadow: 0 0 0 3px transparent;
   }
 }
+/* In a market row the whole pill flashes, and a small badge says by how much. */
+.pill-changed {
+  animation: pill-changed 600ms var(--glide);
+}
+@keyframes pill-changed {
+  from {
+    background: var(--flash);
+  }
+}
+.change {
+  opacity: 0;
+  animation: change 1600ms var(--glide);
+}
+@keyframes change {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  15%,
+  80% {
+    opacity: 1;
+    transform: none;
+  }
+}
 
 /* The outcome opened from "What moved": a background that fades out (colour from the theme via --spot). */
 .spotlight {
@@ -41,5 +223,68 @@ body {
   40% {
     background: var(--spot);
     box-shadow: 0 0 0 6px var(--spot);
+  }
+}
+
+/* Shapes standing in for content on its way. */
+.skeleton {
+  background: linear-gradient(90deg, var(--bone) 0, var(--bone) 120px, var(--shine) 240px, var(--bone) 360px, var(--bone) 480px) 0 0 / 480px 100%;
+  animation: sweep 1400ms linear infinite;
+}
+@keyframes sweep {
+  from {
+    background-position: -240px 0;
+  }
+  to {
+    background-position: 240px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .enter {
+    animation: fade 200ms linear backwards;
+  }
+  .enter[data-calm="none"],
+  .skeleton,
+  .change {
+    animation: none;
+  }
+  .panel {
+    animation: fade 200ms linear backwards;
+    transition: transform 200ms linear;
+  }
+  .panel[data-leaving="true"] {
+    animation: fade-out 200ms linear forwards;
+  }
+  .press,
+  .squish,
+  .row,
+  .wallet-spot {
+    transition: none;
+  }
+  .press:active:not(:disabled),
+  .squish:active,
+  .row:has(> button:hover),
+  .row:has(> button:active) {
+    transform: none;
+    box-shadow: 0 var(--edge-h, 3px) 0 var(--edge);
+  }
+  .squish:active {
+    box-shadow: none;
+  }
+  .press:hover:not(:disabled) {
+    filter: none;
+  }
+  .planet-label > * {
+    transform: none;
+    transition: opacity 160ms linear;
+  }
+  .digit::before {
+    transition: none;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
   }
 }

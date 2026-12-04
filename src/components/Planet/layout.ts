@@ -6,3 +6,6 @@ export const PANEL_SPACE_PX = 24 + 440 + 24;
 
 /** Below this width the layout is mobile (planet framing, bottom sheet). Matches Tailwind's sm breakpoint. */
 export const MOBILE_BREAKPOINT = 640;
+
+/** How far a country's sheet is up on phones. */
+export type SheetStop = "peek" | "half" | "full";

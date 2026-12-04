@@ -19,9 +19,11 @@ type ChipProps = {
   onClick: () => void;
   ariaExpanded?: boolean;
   testId: string;
+  /** Place in the row, for coming in one after the other. */
+  place: number;
 };
 
-function Chip({ label, count, icon, selected, onClick, ariaExpanded, testId }: ChipProps) {
+function Chip({ label, count, icon, selected, onClick, ariaExpanded, testId, place }: ChipProps) {
   const s = theme.surface;
   const colors = selected
     ? { bg: s.primary, fg: theme.text.ink, border: s.primary, edge: s.primaryEdge, count: theme.text.inkQuiet }
@@ -33,12 +35,12 @@ function Chip({ label, count, icon, selected, onClick, ariaExpanded, testId }: C
       aria-pressed={selected}
       aria-expanded={ariaExpanded}
       onClick={onClick}
-      className="flex h-11 flex-none cursor-pointer items-center gap-2 whitespace-nowrap rounded-full pl-3 pr-3.5 text-[15px] sm:pl-3.5 sm:pr-4"
+      className="press enter flex h-11 flex-none cursor-pointer items-center gap-2 whitespace-nowrap rounded-full pl-3 pr-3.5 text-[15px] sm:pl-3.5 sm:pr-4"
       style={{
         background: colors.bg,
         border: `1.5px solid ${colors.border}`,
         color: colors.fg,
-        boxShadow: `0 3px 0 ${colors.edge}`,
+        ["--edge" as string]: colors.edge, ["--hover-light" as string]: 1.12, ["--rise" as string]: "12px", ["--wait" as string]: `${300 + place * 40}ms`,
         fontFamily: FIGTREE,
         fontWeight: 600,
       }}
@@ -104,9 +106,10 @@ export default function Chips({
     onFilter(f === filter ? null : f); // tapping the selected chip again returns to All
     setMoreOpen(false);
   };
-  const catChip = (c: MarkerCategory) => (
+  const catChip = (c: MarkerCategory, i: number) => (
     <Chip
       key={c}
+      place={i + 1}
       testId={`chip-${c}`}
       label={CATEGORY_NAME[c]}
       count={formatCount(counts[c])}
@@ -118,12 +121,13 @@ export default function Chips({
   const moreSelected = filter !== null && MORE.includes(filter);
 
   return (
-    <div className={`pointer-events-auto relative flex gap-2 overflow-x-auto pb-1 sm:gap-2.5 [scrollbar-width:none] ${className}`}>
-      <Chip testId="chip-all" label="All" count={formatCount(allCount)} selected={filter === null} onClick={() => pick(null)} />
+    <div className={`pointer-events-auto relative flex gap-2 overflow-x-auto pb-1 pt-0.5 sm:gap-2.5 [scrollbar-width:none] ${className}`}>
+      <Chip place={0} testId="chip-all" label="All" count={formatCount(allCount)} selected={filter === null} onClick={() => pick(null)} />
       {MAIN.map(catChip)}
       <div ref={moreRef} className="relative flex-none">
         <Chip
           testId="chip-more"
+          place={MAIN.length + 1}
           label={moreSelected ? CATEGORY_NAME[filter] : "More"}
           count={moreSelected ? formatCount(counts[filter]) : undefined}
           icon={
@@ -148,7 +152,7 @@ export default function Chips({
               boxShadow: `0 3px 0 ${theme.surface.navyButtonEdge}`,
             }}
           >
-            {MORE.map(catChip)}
+            {MORE.map((c) => catChip(c, -8))}
           </div>
         )}
       </div>

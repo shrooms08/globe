@@ -6,10 +6,13 @@ import { inPlayPrice } from "../lib/outcomes.ts";
 import { COUNTRY_CENTRES } from "./country-centres.ts";
 import type { GEvent } from "./globe-builder.ts";
 import { loadHistory, pastPrices, recordPrices } from "./history.ts";
+import { findPlaces } from "./tagging.ts";
 
 const MIN_VOLUME_USD = 5_000;
 const MIN_POINTS = 3;
 const TOP = 5;
+const SEVERAL_COUNTRIES = 3;
+const ABOUT_LEADERS = /\bleaders?\b|\bout of (power|office)\b/i;
 const GROUPS: (MarkerCategory | "all")[] = ["all", "politics", "sports", "weather", "economics", "culture", "esports", "other"];
 
 // Their prices jump with every goal and every forecast, so they only appear under their own chips.
@@ -42,21 +45,38 @@ function candidates(events: GEvent[], past: ReturnType<typeof pastPrices>): Cand
   return found.sort((a, b) => Math.abs(b.mover.points) - Math.abs(a.mover.points) || b.event.volume24hUsd - a.event.volume24hUsd);
 }
 
+/** The one country an outcome's title names ("Netanyahu - Israel PM"), if it names exactly one. */
+function countryOf(title: string): string | null {
+  const codes = new Set(findPlaces(title).map((p) => p.code).filter((c) => COUNTRY_CENTRES[c]));
+  return codes.size === 1 ? [...codes][0] : null;
+}
+/**
+ * In an event about the leaders of several countries ("Next leader out of power?"), a mover belongs to the country of the
+ * outcome that moved. Everywhere else, and when the outcome doesn't say, to one of the event's own countries.
+ */
+function creditedTo({ event, mover }: Candidate): string[] {
+  const own = countryOf(mover.outcomeTitle);
+  const leaders = ABOUT_LEADERS.test(event.title) && new Set(event.markets.map((m) => countryOf(m.title)).filter(Boolean)).size >= SEVERAL_COUNTRIES;
+  return own && leaders ? [own] : event.countries;
+}
+
 /** One mover per country and one country per event: an event about two countries goes to the first that is still free. */
 function top(list: Candidate[]): Mover[] {
   const out: Mover[] = [];
   const used = new Set<string>();
-  for (const { event, mover } of list) {
-    const code = event.countries.find((c) => !used.has(c) && COUNTRY_CENTRES[c]);
+  for (const c of list) {
+    const { event, mover } = c;
+    const code = creditedTo(c).find((x) => !used.has(x) && COUNTRY_CENTRES[x]);
     if (!code) continue;
     used.add(code);
+    if (!event.countries.includes(code)) event.countries.push(code); // so its panel lists the event that moved
     out.push({ code, name: COUNTRY_CENTRES[code].name, ...mover });
     if (out.length === TOP) break;
   }
   return out;
 }
 
-/** Compare a finished refresh with the recorded prices, then record it too. */
+/** Compare a finished refresh with the recorded prices, then record it too. Call before the countries' lists are built. */
 export async function updateMovers(events: GEvent[], now: number): Promise<Movers> {
   await loadHistory();
   const past = pastPrices(now);

@@ -1,9 +1,7 @@
 "use client";
 
-// The planet, as a client-only React component. Spec: design/premium/spec.json (threeSpec, markerSpec, perfRows).
-// Props: the globe data (polled by the page), the active category filter (null = All), the selected country (null = home
-// view), onSelect for marker taps, the country to start on, and the countries whose markers ripple once (a new list
-// starts a new set). It draws only while something moves.
+// The planet, as a client-only React component. Spec: design/premium/spec.json (threeSpec, markerSpec, motionGroups,
+// perfRows). It draws only while something moves, then rests.
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -12,9 +10,10 @@ import { markerCategory, toMarkerCategory, type GlobeFile } from "@/lib/globe-da
 import { ANCHOR_OVERRIDES } from "./anchors";
 import { cluster, splitsAt } from "./crowding";
 import HoverLabel from "./HoverLabel";
-import { MOBILE_BREAKPOINT, PANEL_SPACE_PX } from "./layout";
+import { MOBILE_BREAKPOINT, PANEL_SPACE_PX, type SheetStop } from "./layout";
 import { addLights, makeHalo, makeStars, planetMaterial, planetUniforms } from "./materials";
 import { makeMarker, MarkerField, markerTop, zoomScale, type Marker, type MarkerData, type MarkerView } from "./markers";
+import { EASE, Tweens } from "./motion";
 import { loadWorld, type World } from "./world";
 
 const D = Math.PI / 180;
@@ -24,15 +23,27 @@ const D = Math.PI / 180;
 type View = { r: number; cx: number; cy: number };
 const HOME = { lat: 28, lon: 5 }; // Africa and Europe
 const homeView = (phone: boolean): View => (phone ? { r: 0.45, cx: 0.5, cy: 0.42 } : { r: 0.39, cx: 0.5, cy: 0.48 });
-const countryView = (phone: boolean, width: number): View & { south: number } =>
-  phone
-    ? { r: 0.62, cx: 0.5, cy: 0.24, south: 4 }
-    : { r: 0.95, cx: Math.max(0.2, (width - PANEL_SPACE_PX) / 2 / width), cy: 0.76, south: 13 }; // 0.33 at 1440 px wide
+const countryView = (phone: boolean, width: number, sheet: SheetStop): View & { south: number } => {
+  if (!phone) return { r: 0.95, cx: Math.max(0.2, (width - PANEL_SPACE_PX) / 2 / width), cy: 0.76, south: 13 }; // 0.33 at 1440 px wide
+  return sheet === "peek" ? { r: 0.78, cx: 0.5, cy: 0.4, south: 4 } : { r: 0.62, cx: 0.5, cy: 0.24, south: 4 };
+};
 const CLUSTER_ZOOM = 2.1;
 const ZOOM_MIN = 0.75;
 const ZOOM_MAX = 3.2; // against the home view
 const HOP = 0.08; // the planet dips this much mid-flight
-const FLY_MS = 900;
+const FLY_MS = 1100;
+const RETURN_MS = 900; // and cluster zooms
+const SHEET_MS = 360;
+const ZOOMED = 1.1; // closer than this, the page offers a way back
+
+// First load
+const ENTER_SCALE = 0.86;
+const ENTER_TURN = 40 * D;
+const LOADING_TURN = 0.12; // rad/s
+const RISE_MS = 1500;
+const RISEN = 1.25;
+const MARKERS_AFTER_MS = 650;
+const IN_TURN = 34; // markers beyond these come up with the last one
 const TINT_TO_WHITE = 0.4;
 
 const TILT_LIMIT = 69 * D;
@@ -40,17 +51,21 @@ const DRAG = 0.0045; // rad per px, at a 400 px radius
 const INERTIA = 0.92; // per 16.7 ms
 const TAP_SLOP_PX = 6;
 const TOUCH_REACH_PX = 26; // a finger this close to a marker still means it
+const PAD_REACH_PX = 10; // a click this close to a folded marker's pad means its cluster
 const AUTO_ROTATE = 0.035; // rad/s
 const ROTATE_AFTER_MS = 3000;
 const PHONE_ROTATE_FOR_MS = 60_000;
 const START_HOLD_MS = 5000; // longer look at the visitor's own country before the planet turns on
 const START_MAX_LAT = 50;
-const AMBIENT_MS = 20_000; // with nothing else moving, the small loops (bobbing, rings, halo) rest after this
-const RIPPLE_S = 1.8;
+const AMBIENT_MS = 1200; // with nothing else moving, the small loops (bobbing, rings, halo) fade out after this
+const AMBIENT_FADE_S = 0.4;
+const RIPPLE_S = 1.4;
+const RIPPLE_CALM_S = 0.3;
 const RECLUSTER = 0.05; // when the planet's size on screen changed this much
 const PHONE_MARKERS = 25;
 const SLOW_FRAME_MS = 14;
 const SLOW_FRAMES = 60;
+const SETTLED_S = 3.5; // after the first-load sequence
 const MAX_COUNTRIES = 260;
 const BADGE_MARGIN_PX = 14; // badges this close to the side of the screen would be cut off
 
@@ -78,15 +93,24 @@ function viewFor(m: MarkerData, filter: MarkerCategory | null): MarkerView | nul
   return b && b.events > 0 ? { category: filter, events: b.events, volume24hUsd: b.volume24hUsd } : null;
 }
 
-const easeInOutCubic = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
-
 export type PlanetProps = {
   data: GlobeFile | null;
+  /** null: all categories. */
   filter: MarkerCategory | null;
+  /** The open country; null: the whole world. */
   selected: string | null;
   onSelect: (code: string | null) => void;
+  /** Phones: how far the country's sheet is up. The planet makes room for it. */
+  sheet: SheetStop;
+  /** The country to start on. */
   start: string | null;
+  /** Countries whose markers ripple once. A new list starts a new set. */
   ripples: string[];
+  /** A new number brings the whole world back into view. */
+  reset: number;
+  onZoomed: (zoomed: boolean) => void;
+  /** The first time the planet is dragged. */
+  onDragged: () => void;
   onUnsupported: () => void;
 };
 type Inner = PlanetProps & {
@@ -131,6 +155,7 @@ export default function Planet(props: Inner) {
     const cv = renderer.domElement;
     Object.assign(cv.style, { position: "absolute", inset: "0", width: "100%", height: "100%", display: "block" });
     host.appendChild(cv);
+    const fade = (from: number, ms: number, easing: string) => host.animate([{ opacity: from }, { opacity: 1 }], { duration: ms, easing });
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 100);
@@ -146,8 +171,8 @@ export default function Planet(props: Inner) {
     const spin = new THREE.Group();
     tilt.add(spin);
     scene.add(tilt);
-    tilt.rotation.x = propsRef.current.memory?.tilt ?? HOME.lat * D;
-    spin.rotation.y = propsRef.current.memory?.spin ?? -Math.PI / 2 - HOME.lon * D;
+    const memory = propsRef.current.memory;
+    const tw = new Tweens();
 
     const uniforms = planetUniforms();
     const globe = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(
@@ -156,19 +181,30 @@ export default function Planet(props: Inner) {
     );
     spin.add(globe);
     let world: World | null = null;
-    loadWorld(phone ? "phone" : "desktop").then(
-      (w) => {
+    let ready = false; // the land is here, or won't come
+    loadWorld(phone ? "phone" : "desktop").then(async (w) => {
+      // Prepared while the sea still turns, so the land's first frame isn't a long one.
+      const material = planetMaterial(uniforms);
+      if (alive) await renderer.compileAsync(new THREE.Mesh(w.geometry, material), camera, scene);
+      return { w, material };
+    }).then(
+      ({ w, material }) => {
         if (!alive) return w.geometry.dispose();
         world = w;
         globe.geometry.dispose();
         globe.material.dispose();
         globe.geometry = w.geometry;
-        globe.material = planetMaterial(uniforms);
+        globe.material = material;
         tinted = undefined; // a country may be open already
         for (const m of markers) m.ground = w.groundAt(m.dir);
+        ready = true;
         invalidate();
       },
-      (err) => console.error("[planet]", err),
+      (err) => {
+        console.error("[planet]", err);
+        ready = true; // markers on an open sea
+        invalidate();
+      },
     );
     const field = new MarkerField(MAX_COUNTRIES, phone);
     spin.add(field.group);
@@ -177,54 +213,56 @@ export default function Planet(props: Inner) {
     let W = 1;
     let H = 1;
     let mobile = phone; // decides the framing, and can change with the window
-    let view: View = homeView(mobile);
-    let zoom = 1;
+    /** Everything about the view that tweens move. tilt and spin are the planet's, in radians. */
+    const cam = {
+      ...homeView(mobile), tilt: memory?.tilt ?? HOME.lat * D, spin: memory?.spin ?? -Math.PI / 2 - HOME.lon * D, zoom: 1, hop: 0,
+      enter: 1, enterTurn: 0, turning: 0,
+    };
     let zoomTarget = 1;
-    let hop = 0;
     const short = () => Math.min(W, H);
-    const radiusPx = () => view.r * zoom * short() * (1 - HOP * Math.sin(Math.PI * hop));
+    const radiusPx = () => cam.r * cam.zoom * short() * (1 - HOP * Math.sin(Math.PI * cam.hop));
     const clampZoom = (z: number) => {
-      const atHome = view.r / homeView(mobile).r;
+      const atHome = cam.r / homeView(mobile).r;
       return Math.min(ZOOM_MAX / atHome, Math.max(ZOOM_MIN / atHome, z));
     };
     const placeCamera = () => {
+      tilt.rotation.x = cam.tilt;
+      spin.rotation.y = cam.spin - cam.enterTurn;
+      tilt.scale.setScalar(cam.enter);
+      halo.mesh.scale.setScalar(1.12 * cam.enter);
       const t = (radiusPx() * Math.tan(15 * D)) / (H / 2);
       camera.aspect = W / H;
       camera.position.set(0, 0, 1 / Math.sin(Math.atan(t)));
       camera.lookAt(0, 0, 0);
-      camera.setViewOffset(W, H, W / 2 - view.cx * W, H / 2 - view.cy * H, W, H);
+      camera.setViewOffset(W, H, W / 2 - cam.cx * W, H / 2 - cam.cy * H, W, H);
+      camera.updateMatrixWorld();
       const half = 30 * Math.tan(15 * D);
       stars.points.scale.set((half * W) / H, half, 1);
     };
-
-    type Pose = View & { tilt: number; spin: number; zoom: number };
-    let fly: { from: Pose; to: Pose; start: number } | null = null;
-    const flyTo = (lat: number, lon: number, to: View, toZoom = 1) => {
-      let s = -Math.PI / 2 - lon * D;
-      s += Math.round((spin.rotation.y - s) / (2 * Math.PI)) * 2 * Math.PI; // the short way round
-      const limited = Math.max(-TILT_LIMIT, Math.min(TILT_LIMIT, lat * D));
-      fly = { from: { ...view, tilt: tilt.rotation.x, spin: spin.rotation.y, zoom }, to: { ...to, tilt: limited, spin: s, zoom: toZoom }, start: performance.now() };
-      vx = vy = 0;
-      zoomTarget = toZoom;
+    const frameTo = (v: View, ms: number, ease = EASE.swing) => {
+      for (const k of ["r", "cx", "cy"] as const) tw.to(cam, k, v[k], ms, ease);
     };
-    const stepFly = (now: number) => {
-      const { from: a, to: b, start } = fly!;
-      const p = Math.min(1, (now - start) / FLY_MS);
-      const mix = (k: keyof Pose) => a[k] + (b[k] - a[k]) * easeInOutCubic(p);
-      tilt.rotation.x = mix("tilt");
-      spin.rotation.y = mix("spin");
-      view = { r: mix("r"), cx: mix("cx"), cy: mix("cy") };
-      zoom = mix("zoom");
-      hop = p;
-      if (p < 1) return;
-      hop = 0;
-      fly = null;
+    const flying = () => tw.has(cam, "hop");
+    const flyTo = (lat: number, lon: number, to: View, ms: number, zoom = 1) => {
+      let s = -Math.PI / 2 - lon * D;
+      s += Math.round((cam.spin - s) / (2 * Math.PI)) * 2 * Math.PI; // the short way round
+      const cut = ms === 0 || calm.matches;
+      if (cut && ms) fade(0.25, 200, "linear");
+      const take = cut ? 0 : ms;
+      tw.to(cam, "tilt", Math.max(-TILT_LIMIT, Math.min(TILT_LIMIT, lat * D)), take, EASE.swing);
+      tw.to(cam, "spin", s, take, EASE.swing);
+      tw.to(cam, "zoom", zoom, take, EASE.swing);
+      frameTo(to, take);
+      cam.hop = 0;
+      tw.to(cam, "hop", cut ? 0 : 1, take, EASE.linear);
+      vx = vy = 0;
+      zoomTarget = zoom;
     };
     const flyToCountry = (m: Marker) => {
-      const v = countryView(mobile, W);
-      flyTo(m.lat - v.south, m.lng, v);
+      const v = countryView(mobile, W, propsRef.current.sheet);
+      flyTo(m.lat - v.south, m.lng, v, FLY_MS);
     };
-    const flyHome = () => flyTo(HOME.lat, -(spin.rotation.y + Math.PI / 2) / D, homeView(mobile)); // same longitude
+    const flyHome = () => flyTo(HOME.lat, -(cam.spin + Math.PI / 2) / D, homeView(mobile), RETURN_MS); // same longitude
 
     // ---------- markers ----------
     let markers: Marker[] = [];
@@ -235,8 +273,10 @@ export default function Planet(props: Inner) {
     let selectedCode: string | null = null; // the selection the planet has acted on
     let clusteredAt = 0; // the planet's radius on screen when markers were last folded; 0: fold again
     let tinted: string | null | undefined;
-    let tintGoal = 0;
+    let untinting = false;
+    let tintAfter = 0; // when the open country's land may change colour
     const tintColour = new THREE.Color();
+    const tintOf = (m: Marker, out: THREE.Color) => out.set(theme.category[m.view.category]).lerp(new THREE.Color(theme.planet.land.selectedMix), TINT_TO_WHITE);
 
     /** Add markers for new countries and update the rest in place, so new data moves them instead of replacing them. */
     const syncMarkers = (d: GlobeFile) => {
@@ -248,7 +288,6 @@ export default function Planet(props: Inner) {
         else if (markers.length < field.capacity) {
           const added = makeMarker(x);
           if (world) added.ground = world.groundAt(added.dir);
-          if (!builtFrom) Object.assign(added, { column: 1, pad: 1, icon: 1 }); // the first set is simply there
           markers.push(added);
           byCode.set(x.code, added);
         }
@@ -277,14 +316,65 @@ export default function Planet(props: Inner) {
       for (const m of markers) {
         m.members = groups.get(m.code) ?? [];
         m.folded = !groups.has(m.code);
+        m.leader = null;
       }
+      for (const [leader, codes] of groups) for (const c of codes) byCode.get(c)!.leader = leader;
       if (phone) {
         // Only the busiest on the near side keep their column.
         const up = live.filter((m) => !m.folded && m.facing > 0).sort((a, b) => Number(b.code === selectedCode) - Number(a.code === selectedCode) || b.view.volume24hUsd - a.view.volume24hUsd);
         for (const m of up.slice(PHONE_MARKERS)) m.folded = true;
       }
       clusteredAt = R;
+      sendMarkers();
       if (hoveredM?.folded || (hoveredM && !hoveredM.inFilter)) setHover(null);
+    };
+
+    let here = !!memory; // markers have come up for the first time
+    /** Start every marker toward where it belongs now, the busiest first. */
+    const sendMarkers = () => {
+      const first = !here;
+      here = true;
+      const still = calm.matches || !!(first && memory);
+      let n = 0;
+      for (const m of [...markers].sort((a, b) => b.view.volume24hUsd - a.view.volume24hUsd)) {
+        const up = m.inFilter && m.view.events > 0 && !m.folded ? 1 : 0;
+        const pad = m.all.events === 0 ? 0 : up ? 1 : 0.5;
+        const recede = selectedCode && m.code !== selectedCode ? 0.62 : 1;
+        const turn = Math.min(IN_TURN, up && up !== m.aim.up ? n++ : n);
+        if (still) {
+          for (const [k, v] of [["column", up], ["icon", up], ["pad", pad], ["recede", recede]] as const) tw.to(m, k, v, 0);
+        } else if (first) {
+          const wait = MARKERS_AFTER_MS + turn * 24;
+          tw.to(m, "pad", pad, 260, EASE.glide, wait);
+          if (up) {
+            tw.to(m, "column", 1, 520, EASE.pop, wait + 120);
+            tw.to(m, "icon", 1, 320, EASE.pop, wait + 440);
+          }
+        } else {
+          if (up > m.aim.up) {
+            tw.to(m, "column", 1, 460, EASE.pop, turn * 14);
+            tw.to(m, "icon", 1, 320, EASE.pop, turn * 14 + 260);
+          } else if (up < m.aim.up) {
+            tw.to(m, "column", 0, 280, EASE.exit);
+            tw.to(m, "icon", 0, 200, EASE.exit);
+          }
+          if (pad !== m.aim.pad) tw.to(m, "pad", pad, 260);
+          if (recede !== m.aim.recede) tw.to(m, "recede", recede, 400, EASE.glide, selectedCode ? 300 : 200);
+        }
+        m.aim = { up, pad, recede };
+      }
+    };
+    /** A marker whose category changed puts its old icon away before it grows the new one. */
+    const swapIcons = () => {
+      for (const m of markers) {
+        if (m.iconCategory === m.view.category) continue;
+        if (m.icon > 0.01 && !calm.matches) {
+          if (!tw.has(m, "icon")) tw.to(m, "icon", 0, 200, EASE.exit);
+          continue;
+        }
+        m.iconCategory = m.view.category;
+        if (m.aim.up && !tw.has(m, "icon")) tw.to(m, "icon", 1, calm.matches ? 0 : 320, EASE.pop);
+      }
     };
 
     // ---------- badges: "+3" beside a marker that others folded into ----------
@@ -311,13 +401,13 @@ export default function Planet(props: Inner) {
     const placeOverlays = () => {
       let n = 0;
       for (const m of markers) {
-        if (!m.members.length || m.folded || m.column < 0.5 || m.facing < 0.2) continue;
+        if (!m.members.length || !m.aim.up || m.column < 0.5 || m.facing < 0.2) continue;
         const p = onScreen(m, 0.07);
         if (p.x < BADGE_MARGIN_PX || p.x > W - 2 * BADGE_MARGIN_PX) continue;
         const b = badge(n++);
         const text = `+${m.members.length}`;
         if (b.textContent !== text) b.textContent = text;
-        b.style.transform = `translate(${(p.x + 0.03 * radiusPx() * zoomScale(radiusPx()) * m.size).toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-20%, -60%)`;
+        b.style.transform = `translate(${(p.x + 0.03 * radiusPx() * zoomScale(radiusPx()) * m.recede).toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-20%, -60%)`;
         b.style.display = "";
       }
       for (const b of badges.slice(n)) b.style.display = "none";
@@ -326,7 +416,7 @@ export default function Planet(props: Inner) {
         const p = onScreen(show, 0.075);
         label.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, calc(-100% - 14px))`;
       }
-      label.style.opacity = show ? "1" : "0";
+      label.dataset.show = String(!!show);
     };
 
     // ---------- gestures ----------
@@ -336,16 +426,22 @@ export default function Planet(props: Inner) {
     let down: { x: number; y: number; type: string; moved: boolean } | null = null;
     let vx = 0;
     let vy = 0;
-    let lastAct = -1e9; // the last time the planet was touched; far in the past: never
-    let lastSeen = performance.now(); // the last sign of a person
+    let touched = false; // a person has moved the planet or opened something
+    let lastAct = performance.now();
+    let lastSeen = lastAct; // the last sign of a person
+    let lastMoved = lastAct; // the last frame in which more than the small loops moved
     const pointers = new Map<number, { x: number; y: number }>();
     let pinch: { dist: number; zoom: number } | null = null;
 
+    const press = (m: Marker | null, on: boolean) => { if (m && !calm.matches) tw.to(m, "press", on ? 0.94 : 1, 90); };
     const setHover = (m: Marker | null) => {
       host.style.cursor = down?.moved ? "grabbing" : m ? "pointer" : "grab";
       if (m === hoveredM) return;
+      if (hoveredM) tw.to(hoveredM, "hover", 1, calm.matches ? 0 : 180, EASE.pop);
+      press(hoveredM, false);
+      if (m && !calm.matches) tw.to(m, "hover", 1.15, 180, EASE.pop);
       hoveredM = m;
-      setHovered(m && { name: m.name, view: m.view, also: selectedCode ? [] : m.members.map((c) => byCode.get(c)!.name) });
+      if (m) setHovered({ name: m.name, view: m.view, also: selectedCode ? [] : m.members.map((c) => byCode.get(c)!.name) }); // the old text stays while the label fades
       invalidate();
     };
     const pick = (e: PointerEvent): Marker | null => {
@@ -355,8 +451,22 @@ export default function Planet(props: Inner) {
       ray.setFromCamera(new THREE.Vector2((x / rect.width) * 2 - 1, 1 - (y / rect.height) * 2), camera);
       const hit = field.pick(ray);
       if (hit || e.pointerType !== "touch") return hit;
-      const near = field.pickable.map((m) => ({ m, p: onScreen(m, 0) })).map(({ m, p }) => ({ m, d: Math.hypot(p.x - x, p.y - y) })).sort((a, b) => a.d - b.d)[0];
-      return near && near.d < TOUCH_REACH_PX ? near.m : null;
+      return nearest(field.pickable, x, y, TOUCH_REACH_PX);
+    };
+    const nearest = (list: readonly Marker[], x: number, y: number, reach: number): Marker | null => {
+      let best: Marker | null = null;
+      for (const m of list) {
+        const p = onScreen(m, 0);
+        const d = Math.hypot(p.x - x, p.y - y);
+        if (d < reach) { best = m; reach = d; }
+      }
+      return best;
+    };
+    /** A folded marker has no hit target: its pad stands for the cluster it belongs to. */
+    const pickPad = (e: PointerEvent): Marker | null => {
+      const rect = cv.getBoundingClientRect();
+      const m = nearest(markers.filter((x) => x.inFilter && x.folded && x.facing > 0.15), e.clientX - rect.left, e.clientY - rect.top, PAD_REACH_PX);
+      return m && (byCode.get(m.leader ?? "") ?? m);
     };
     const open = (m: Marker) => {
       if (!selectedCode && m.members.length) {
@@ -367,7 +477,8 @@ export default function Planet(props: Inner) {
         if (size) {
           const c = members.reduce((sum, x) => sum.add(x.dir), m.dir.clone()).normalize();
           setHover(null);
-          flyTo(Math.asin(c.y) / D, Math.atan2(-c.z, c.x) / D, home, size / (home.r * short()));
+          touched = true;
+          flyTo(Math.asin(c.y) / D, Math.atan2(-c.z, c.x) / D, home, RETURN_MS, size / (home.r * short()));
           return invalidate();
         }
       } // too close together to ever split: open the busiest, whose panel lists its neighbours
@@ -379,6 +490,7 @@ export default function Planet(props: Inner) {
       return Math.hypot(a.x - b.x, a.y - b.y);
     };
     const acted = () => {
+      touched = true;
       lastAct = lastSeen = performance.now();
       invalidate();
     };
@@ -393,6 +505,7 @@ export default function Planet(props: Inner) {
       }
       drag = { x: e.clientX, y: e.clientY };
       down = { x: e.clientX, y: e.clientY, type: e.pointerType, moved: false };
+      press(hoveredM, true);
       vx = vy = 0;
     };
     const onMove = (e: PointerEvent) => {
@@ -400,19 +513,25 @@ export default function Planet(props: Inner) {
       invalidate();
       if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pinch && pointers.size === 2) {
-        stopFlying();
+        tw.drop(cam, "zoom");
         zoomTarget = clampZoom(pinch.zoom * (pinchDist() / pinch.dist));
         return acted();
       }
       if (drag && down) {
         if (!down.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < TAP_SLOP_PX) return; // still a tap
-        if (!down.moved) { down.moved = true; host.style.cursor = "grabbing"; stopFlying(); }
+        if (!down.moved) {
+          down.moved = true;
+          host.style.cursor = "grabbing";
+          press(hoveredM, false);
+          tw.drop(cam, "tilt", "spin");
+          propsRef.current.onDragged();
+        }
         const k = DRAG * (400 / Math.max(120, radiusPx()));
         vx = (e.clientX - drag.x) * k;
         vy = (e.clientY - drag.y) * k;
         drag = { x: e.clientX, y: e.clientY };
-        spin.rotation.y += vx;
-        tilt.rotation.x = Math.max(-TILT_LIMIT, Math.min(TILT_LIMIT, tilt.rotation.x + vy));
+        cam.spin += vx;
+        cam.tilt = Math.max(-TILT_LIMIT, Math.min(TILT_LIMIT, cam.tilt + vy));
         return acted();
       }
       if (e.pointerType !== "touch") setHover(pick(e));
@@ -423,27 +542,18 @@ export default function Planet(props: Inner) {
       try { cv.releasePointerCapture(e.pointerId); } catch { /* already released */ }
       if (pointers.size < 2) pinch = null;
       if (pointers.size === 0) drag = down = null;
-      const m = tap && e.type === "pointerup" ? pick(e) : null;
-      // On touch the first tap shows the label and the second one opens it. A mouse has hovered already.
-      if (m && (tap !== "touch" || m === hoveredM)) open(m);
-      else if (tap === "touch") setHover(m);
+      press(hoveredM, false);
+      const m = tap && e.type === "pointerup" ? pick(e) ?? pickPad(e) : null;
+      if (m) open(m);
       host.style.cursor = hoveredM ? "pointer" : "grab";
       invalidate();
     };
     const onLeave = (e: PointerEvent) => { if (!drag && e.pointerType !== "touch") setHover(null); };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      stopFlying();
+      if (tw.has(cam, "zoom")) { tw.drop(cam, "zoom"); zoomTarget = cam.zoom; }
       zoomTarget = clampZoom(zoomTarget * Math.exp(-e.deltaY * 0.0015));
       acted();
-    };
-    const stopFlying = () => {
-      if (!fly) return;
-      // Keep the size it has on screen: the dip is part of the flight.
-      zoom *= 1 - HOP * Math.sin(Math.PI * hop);
-      zoomTarget = zoom;
-      hop = 0;
-      fly = null;
     };
     cv.addEventListener("pointerdown", onDown);
     cv.addEventListener("pointermove", onMove);
@@ -457,11 +567,17 @@ export default function Planet(props: Inner) {
     let raf = 0;
     let last = 0;
     let t = 0;
-    let turning = 0; // auto-rotation speed, 0..1
-    let ambient = calm.matches ? 0 : 1;
+    let rotates = false; // turning by itself, or speeding up to it
+    let rotateTimer: ReturnType<typeof setTimeout>;
+    let ambient = 0;
+    let landed = !!memory; // the land has started to rise
+    let sheet = propsRef.current.sheet;
+    let reset = propsRef.current.reset;
+    let zoomed = false;
     let started: string | null = null; // the start country already turned to
     let rippleList = propsRef.current.ripples;
     let rippleAt = -1e9;
+    const rippleLength = () => (calm.matches ? RIPPLE_CALM_S : RIPPLE_S);
     let onPage = true; // scrolled into view
     const frames = { drawn: 0, log: null as { work: number; full: number; gap: number }[] | null };
     let slow = { n: 0, work: 0, gap: 0 };
@@ -480,10 +596,12 @@ export default function Planet(props: Inner) {
       const dt = Math.min(0.05, Math.max(0.001, gap / 1000));
       last = now;
       t += dt;
+      tw.step(dt * 1000);
 
       // Props: data, selection, filter, start country, ripples.
       const p = propsRef.current;
       if (p.data && p.data !== builtFrom) syncMarkers(p.data);
+      if (!landed && ready && markers.length) land();
       if (markers.length && p.selected !== selectedCode) {
         const m = p.selected ? byCode.get(p.selected) : null;
         if (m || !p.selected) {
@@ -491,66 +609,84 @@ export default function Planet(props: Inner) {
           if (m) flyToCountry(m);
           else flyHome();
           appliedFilter = undefined; // the open country is never folded or filtered out
-          lastSeen = performance.now();
+          touched = true;
+          tintAfter = t + (calm.matches || !m ? 0 : 0.6);
+          lastAct = lastSeen = performance.now();
           setHover(null); // the panel shows the country; drop the label from the tap
         }
+      }
+      if (p.sheet !== sheet) {
+        sheet = p.sheet;
+        if (selectedCode && mobile) frameTo(countryView(mobile, W, sheet), calm.matches ? 0 : SHEET_MS, EASE.sheet);
+      }
+      if (p.reset !== reset) {
+        reset = p.reset;
+        flyHome();
+        lastAct = performance.now();
       }
       if (markers.length && p.filter !== appliedFilter) applyFilter(p.filter);
       if (markers.length && p.start && p.start !== started) {
         // Start on the visitor's country, unless they have already moved the planet or opened something.
         started = p.start;
         const m = byCode.get(p.start);
-        if (m && !selectedCode && lastAct < 0) {
-          flyTo(Math.max(-START_MAX_LAT, Math.min(START_MAX_LAT, m.lat)), m.lng, homeView(mobile));
-          if (!frames.drawn) fly!.start = now - FLY_MS; // nothing on screen yet: begin there
+        if (m && !selectedCode && !touched) {
+          flyTo(Math.max(-START_MAX_LAT, Math.min(START_MAX_LAT, m.lat)), m.lng, homeView(mobile), frames.drawn ? FLY_MS : 0); // nothing on screen yet: begin there
           lastAct = performance.now() + START_HOLD_MS - ROTATE_AFTER_MS;
         }
       }
       if (p.ripples !== rippleList) {
         rippleList = p.ripples;
-        rippleAt = calm.matches ? -1e9 : t;
+        rippleAt = t;
+        if (!calm.matches) for (const c of rippleList) { const m = byCode.get(c); if (m) tw.steps(m, "bump", [[1, 140, EASE.glide], [0, 360, EASE.pop]]); }
       }
 
       // The planet's own motion.
-      if (fly) stepFly(now);
-      else if (!drag && !pinch) {
+      if (!landed && !calm.matches) cam.spin += LOADING_TURN * dt;
+      if (!drag && !pinch) {
         const keep = Math.pow(INERTIA, (dt * 1000) / 16.7);
         vx *= keep;
         vy *= keep;
         if (Math.abs(vx) + Math.abs(vy) < 2e-5) vx = vy = 0;
-        spin.rotation.y += vx;
-        tilt.rotation.x = Math.max(-TILT_LIMIT, Math.min(TILT_LIMIT, tilt.rotation.x + vy));
+        cam.spin += vx;
+        cam.tilt = Math.max(-TILT_LIMIT, Math.min(TILT_LIMIT, cam.tilt + vy));
       }
       const idle = performance.now();
-      const rotates = !calm.matches && !selectedCode && !hoveredM && !drag && !pinch && !fly && zoom < 1.02 && idle - lastAct > ROTATE_AFTER_MS && !(phone && idle - lastSeen > PHONE_ROTATE_FOR_MS);
-      turning = approach(turning, rotates ? 1 : 0, dt, rotates ? 0.5 : 0.1);
-      spin.rotation.y += AUTO_ROTATE * turning * dt;
-      if (!fly && zoom !== zoomTarget) zoom = Math.abs(zoomTarget - zoom) < 1e-3 ? zoomTarget : zoom + (zoomTarget - zoom) * (1 - Math.exp(-dt / 0.085));
-      ambient = approach(ambient, !calm.matches && (rotates || idle - lastSeen < AMBIENT_MS) ? 1 : 0, dt, 0.4);
+      const mayRotate = landed && !calm.matches && !selectedCode && !hoveredM && !drag && !pinch && !flying() && zoomTarget < 1.02 && !(phone && idle - lastSeen > PHONE_ROTATE_FOR_MS);
+      if ((mayRotate && idle - lastAct > ROTATE_AFTER_MS) !== rotates) {
+        rotates = !rotates;
+        tw.to(cam, "turning", rotates ? 1 : 0, rotates ? 1200 : 400, rotates ? EASE.ramp : EASE.glide);
+      }
+      cam.spin += AUTO_ROTATE * cam.turning * dt;
+      if (!tw.has(cam, "zoom") && cam.zoom !== zoomTarget) cam.zoom = Math.abs(zoomTarget - cam.zoom) < 1e-3 ? zoomTarget : cam.zoom + (zoomTarget - cam.zoom) * (1 - Math.exp(-dt / 0.085));
+      if (zoomed !== (!selectedCode && zoomTarget > ZOOMED)) p.onZoomed((zoomed = !zoomed));
       placeCamera();
 
       // Selected land.
       const open = selectedCode ? byCode.get(selectedCode) : undefined;
-      if (world && tinted !== (open?.ccn3 ?? null)) {
-        if (open) {
-          uniforms.uTint.value = 0;
-          world.setTinted(open.ccn3);
-          uniforms.uTintColor.value.copy(tintColour.set(theme.category[open.view.category]).lerp(new THREE.Color(theme.planet.land.selectedMix), TINT_TO_WHITE));
+      const openLand = open?.ccn3 ?? null;
+      if (world && tinted !== openLand) {
+        // The old country's colour leaves before the new one's comes in.
+        if (!untinting) tw.to(uniforms.uTint, "value", 0, calm.matches || uniforms.uTint.value === 0 ? 0 : 300);
+        untinting = uniforms.uTint.value > 0;
+        if (!untinting) {
+          tinted = openLand;
+          if (open) {
+            world.setTinted(open.ccn3);
+            tintOf(open, uniforms.uTintColor.value);
+            tw.to(uniforms.uTint, "value", 1, calm.matches ? 0 : 500, EASE.glide, Math.max(0, tintAfter - t) * 1000);
+          }
         }
-        tinted = open?.ccn3 ?? null;
-        tintGoal = open ? 1 : 0;
-      }
-      if (open) uniforms.uTintColor.value.lerp(tintColour.set(theme.category[open.view.category]).lerp(new THREE.Color(theme.planet.land.selectedMix), TINT_TO_WHITE), 1 - Math.exp(-dt / 0.1));
-      uniforms.uTint.value = approach(uniforms.uTint.value, tintGoal, dt, 0.15);
+      } else if (open) uniforms.uTintColor.value.lerp(tintOf(open, tintColour), 1 - Math.exp(-dt / 0.1));
 
       // Markers.
       const R = radiusPx();
-      if (markers.length && Math.abs(R - clusteredAt) > clusteredAt * RECLUSTER) foldMarkers();
+      if (landed && markers.length && Math.abs(R - clusteredAt) > clusteredAt * RECLUSTER) foldMarkers();
+      swapIcons();
       spin.updateWorldMatrix(true, false);
       const changing = field.update(markers, {
-        dt, t, radiusPx: R, maxVolume, selected: selectedCode, hovered: hoveredM, pressed: !!down && !down.moved, ambient,
+        dt, t, radiusPx: R, maxVolume, selected: selectedCode, calm: calm.matches, ambient,
         camera: spin.worldToLocal(tmp.copy(camera.position)).clone(),
-        ripple: { codes: rippleList, age: t - rippleAt, length: RIPPLE_S },
+        ripple: { codes: rippleList, p: Math.min(1, (t - rippleAt) / rippleLength()) },
       });
 
       halo.strength.value = 1 + 0.06 * ambient * Math.sin((t * Math.PI * 2) / 7);
@@ -568,7 +704,7 @@ export default function Planet(props: Inner) {
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
         frames.log.push({ work, full: performance.now() - began, gap });
       }
-      if (phone && p.antialias && world && gap < 200) {
+      if (phone && p.antialias && world && t > SETTLED_S && gap < 200) {
         slow = { n: slow.n + 1, work: slow.work + work, gap: slow.gap + gap };
         if (slow.n === SLOW_FRAMES) {
           if (slow.work / slow.n > SLOW_FRAME_MS || slow.gap / slow.n > 2 * SLOW_FRAME_MS) return p.onSlow();
@@ -576,10 +712,28 @@ export default function Planet(props: Inner) {
         }
       }
 
-      const moving =
-        changing || fly || vx || vy || zoom !== zoomTarget || turning > 0 || ambient > 0 || t - rippleAt < RIPPLE_S || uniforms.uTint.value !== tintGoal || (builtFrom && clusteredAt === 0);
+      const changed = changing || tw.busy || !landed || vx || vy || cam.zoom !== zoomTarget || cam.turning > 0 || t - rippleAt < rippleLength() || (landed && markers.length > 0 && clusteredAt === 0);
+      if (changed) lastMoved = idle;
+      const loops = !calm.matches && idle - Math.max(lastMoved, lastSeen) < AMBIENT_MS;
+      ambient = Math.min(1, Math.max(0, ambient + (loops ? dt : -dt) / AMBIENT_FADE_S));
+      const moving = changed || loops || ambient > 0;
+      if (!moving && mayRotate) {
+        // Resting until it is time to turn again.
+        clearTimeout(rotateTimer);
+        rotateTimer = setTimeout(invalidate, lastAct + ROTATE_AFTER_MS + 20 - idle);
+      }
       // Something in this frame may have asked for the next one already.
       if (moving && !raf && alive && onPage && !document.hidden) raf = requestAnimationFrame(frame);
+    };
+    /** The land is here: it rises from the sea, and the markers follow. */
+    const land = () => {
+      landed = true;
+      placeCamera();
+      spin.updateWorldMatrix(true, false);
+      spin.worldToLocal(uniforms.uFront.value.copy(camera.position)).normalize();
+      if (calm.matches) uniforms.uRise.value = RISEN;
+      else tw.to(uniforms.uRise, "value", RISEN, RISE_MS, EASE.linear);
+      clusteredAt = 0;
     };
     const pause = () => {
       cancelAnimationFrame(raf);
@@ -592,7 +746,7 @@ export default function Planet(props: Inner) {
       H = host.clientHeight;
       mobile = W < MOBILE_BREAKPOINT;
       renderer.setSize(W, H, false);
-      if (!fly) view = selectedCode ? countryView(mobile, W) : homeView(mobile);
+      if (!flying()) frameTo(selectedCode ? countryView(mobile, W, sheet) : homeView(mobile), 0);
       clusteredAt = 0;
       invalidate();
     };
@@ -608,27 +762,34 @@ export default function Planet(props: Inner) {
     const onVisibility = () => (document.hidden ? pause() : invalidate());
     document.addEventListener("visibilitychange", onVisibility);
     wake.current = invalidate;
+    if (!memory) {
+      uniforms.uRise.value = 0;
+      fade(0, calm.matches ? 200 : 600, calm.matches ? "linear" : "cubic-bezier(0.22, 1, 0.36, 1)");
+      if (!calm.matches) {
+        Object.assign(cam, { enter: ENTER_SCALE, enterTurn: ENTER_TURN });
+        tw.to(cam, "enter", 1, 1400);
+        tw.to(cam, "enterTurn", 0, 1400);
+      }
+    }
     invalidate();
 
     // Development-only hooks for automated checks. Not set in production.
     if (process.env.NODE_ENV !== "production") {
       (window as any).__planet = {
         stats: () => ({
-          frames: frames.drawn, running: raf !== 0, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, radiusPx: radiusPx(), zoom, antialias: propsRef.current.antialias, phone,
-          pixelRatio, filter: appliedFilter, selected: selectedCode, flying: !!fly, turning, ambient, tint: uniforms.uTint.value,
-          view: { lat: tilt.rotation.x / D, lon: -(spin.rotation.y + Math.PI / 2) / D, ...view },
+          frames: frames.drawn, running: raf !== 0, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, radiusPx: radiusPx(), zoom: cam.zoom, antialias: propsRef.current.antialias, phone,
+          pixelRatio, filter: appliedFilter, selected: selectedCode, flying: flying(), busy: tw.busy, turning: cam.turning, ambient, rise: uniforms.uRise.value, enter: cam.enter, tint: uniforms.uTint.value,
+          view: { lat: cam.tilt / D, lon: -(cam.spin + Math.PI / 2) / D, r: cam.r, cx: cam.cx, cy: cam.cy },
           markers: markers.filter((m) => m.all.events > 0).length,
           inFilter: markers.filter((m) => m.inFilter && m.view.events > 0).length,
           folded: markers.filter((m) => m.inFilter && m.view.events > 0 && m.folded).length,
           up: markers.filter((m) => m.column > 0.5 && m.facing > 0).length,
         }),
-        markers: () => markers.map((m) => ({ code: m.code, name: m.name, lat: m.lat, lng: m.lng, category: m.view.category, volume: m.view.volume24hUsd, members: m.members, folded: m.folded, inFilter: m.inFilter, column: m.column, size: m.size, facing: m.facing, rings: t - rippleAt < RIPPLE_S && rippleList.includes(m.code) })),
+        markers: () => markers.map((m) => ({ code: m.code, name: m.name, lat: m.lat, lng: m.lng, category: m.view.category, volume: m.view.volume24hUsd, members: m.members, folded: m.folded, inFilter: m.inFilter, up: m.aim.up, leader: m.leader, column: m.column, pad: m.pad, icon: m.icon, size: m.recede * m.hover * m.press, facing: m.facing, rings: t - rippleAt < rippleLength() && rippleList.includes(m.code) })),
         setView: (lat: number, lon: number, z = 1) => {
-          fly = null;
-          hop = 0;
-          tilt.rotation.x = lat * D;
-          spin.rotation.y = -Math.PI / 2 - lon * D;
-          zoom = zoomTarget = clampZoom(z);
+          tw.drop(cam, "tilt", "spin", "zoom", "hop");
+          Object.assign(cam, { hop: 0, tilt: lat * D, spin: -Math.PI / 2 - lon * D });
+          cam.zoom = zoomTarget = clampZoom(z);
           vx = vy = 0;
           lastAct = performance.now() + 60_000; // hold still for a minute
           invalidate();
@@ -649,7 +810,7 @@ export default function Planet(props: Inner) {
           const of = (k: "work" | "full" | "gap") => log.map((f) => f[k]).sort((a, b) => a - b);
           const mean = (a: number[]) => a.reduce((n, x) => n + x, 0) / (a.length || 1);
           const at = (a: number[], q: number) => a[Math.floor(a.length * q)] ?? 0;
-          return { frames: log.length, fps: log.length ? 1000 / mean(of("gap")) : 0, script: mean(of("work")), full: mean(of("full")), full95: at(of("full"), 0.95) };
+          return { frames: log.length, fps: log.length ? 1000 / mean(of("gap")) : 0, script: mean(of("work")), full: mean(of("full")), full95: at(of("full"), 0.95), fullMax: at(of("full"), 0.999), over: log.filter((f) => f.full > 16.7).length, worst: log.map((f, i) => ({ i, ...f })).sort((x, y) => y.full - x.full)[0] };
         },
       };
     }
@@ -657,8 +818,9 @@ export default function Planet(props: Inner) {
     return () => {
       alive = false;
       pause();
+      clearTimeout(rotateTimer);
       wake.current = () => {};
-      propsRef.current.onLeave({ tilt: tilt.rotation.x, spin: spin.rotation.y });
+      propsRef.current.onLeave({ tilt: cam.tilt, spin: cam.spin });
       ro.disconnect();
       io.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
@@ -685,7 +847,7 @@ export default function Planet(props: Inner) {
   return (
     <div ref={hostRef} className="absolute inset-0 touch-none overflow-hidden">
       <div ref={badgesRef} aria-hidden="true" className="pointer-events-none absolute inset-0 z-[1]" />
-      <div ref={labelRef} className="pointer-events-none absolute left-0 top-0 z-[2] opacity-0" style={{ transition: "opacity .15s", willChange: "transform" }}>
+      <div ref={labelRef} aria-hidden="true" data-show="false" className="planet-label pointer-events-none absolute left-0 top-0 z-[2]" style={{ willChange: "transform" }}>
         {hovered && <HoverLabel {...hovered} />}
       </div>
     </div>

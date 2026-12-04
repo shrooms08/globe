@@ -2,6 +2,7 @@
 
 // "Your positions" in the wallet menu: open prediction positions, reloaded each time the menu opens and after a fill.
 import { useEffect, useRef, useState } from "react";
+import Skeleton from "@/components/Skeleton";
 import { theme } from "@/theme";
 import { isPlainYes } from "@/lib/outcomes";
 import { formatDollars, formatPrice, type Position } from "@/lib/trade";
@@ -36,12 +37,12 @@ export default function Positions({ address, fills, show }: { address: string; f
   return (
     <section data-testid="positions" aria-label="Your positions" className="flex min-h-0 flex-col gap-2">
       <h2 className="text-lg font-bold" style={{ fontFamily: "var(--font-gabarito), sans-serif" }}>Your positions</h2>
-      {list === null && <p className="text-sm font-medium" style={quiet}>Loading…</p>}
+      {list === null && <div role="status" aria-label="Loading your positions"><Skeleton className="h-[78px] rounded-[14px]" /></div>}
       {list === "failed" && <p className="text-sm font-medium" style={quiet}>We couldn&apos;t load your positions. Open this again in a moment.</p>}
       {Array.isArray(list) && (list.length === 0
         ? <p className="text-sm font-medium" style={quiet}>No open positions yet.</p>
         : (
-          <ul className="flex max-h-[45dvh] flex-col gap-2 overflow-y-auto pb-1">
+          <ul className="fade-in flex max-h-[45dvh] flex-col gap-2 overflow-y-auto pb-1">
             {list.map((p) => (
               <li key={p.id} ref={isShown(p) ? row : undefined} data-testid={isShown(p) ? "position-shown" : undefined} className="flex items-center gap-3 rounded-[14px] px-3 py-2.5" style={{ background: isShown(p) ? theme.surface.info : theme.surface.card, border: `2px solid ${isShown(p) ? theme.text.link : theme.surface.hairline}` }}>
                 <div className="min-w-0 flex-1">
@@ -54,7 +55,7 @@ export default function Positions({ address, fills, show }: { address: string; f
             ))}
           </ul>
         ))}
-      <p className="text-[13px] font-medium" style={quiet}>For now, you can sell positions in Jupiter&apos;s app.</p>
+      <p className="text-[13px] font-medium" style={{ ...quiet, visibility: list === null ? "hidden" : undefined }}>For now, you can sell positions in Jupiter&apos;s app.</p>
     </section>
   );
 }

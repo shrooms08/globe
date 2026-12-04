@@ -4,12 +4,14 @@
 import * as THREE from "three";
 import { theme, type MarkerCategory } from "@/theme";
 import { iconGeometry } from "./icons";
+import { EASE } from "./motion";
 
 const ANCHOR_RADIUS = 1.012; // until the land has loaded
 const PAD_H = 0.012;
 const CAP_H = 0.012;
 const ICON_ABOVE_CAP = 0.034; // plus the cap: the icon's centre is 0.046 above the column
-const EASE_TAU = 0.075; // s; a change is about 95% done after 225 ms
+const EASE_TAU = 0.075; // s; colours and heights are about 95% there after 225 ms
+const STAR_LEAN = 0.8; // the star leans back toward the camera this far, so it never shows its edge
 const D = Math.PI / 180;
 const CATEGORIES = Object.keys(theme.category) as MarkerCategory[];
 
@@ -40,23 +42,31 @@ export type Marker = MarkerData & {
   inFilter: boolean;
   /** Codes folded into this marker, when it leads a cluster. */
   members: string[];
+  /** The marker this one folded into. */
+  leader: string | null;
   folded: boolean;
   facing: number; // 1 straight at the camera, 0 at the edge
-  // eased toward their targets
+  /** Where it is going: standing up or not, its pad, and whether it recedes behind the open country. */
+  aim: { up: number; pad: number; recede: number };
+  // moved by tweens (Planet.tsx)
   column: number; // 0 hidden .. 1 up
   pad: number;
-  size: number; // hover, press, receding
+  icon: number;
+  recede: number;
+  hover: number;
+  press: number;
+  bump: number;
+  // eased in update()
   height: number;
   iconCategory: MarkerCategory;
-  icon: number;
   pads: THREE.Color;
   columns: THREE.Color;
   caps: THREE.Color;
 };
 
 const shade = (cat: MarkerCategory, saturation: number, lightness: number) => new THREE.Color(theme.category[cat]).offsetHSL(0, saturation, lightness);
-const COLOURS = Object.fromEntries(CATEGORIES.map((c) => [c, { pad: shade(c, -0.05, -0.16), column: shade(c, 0, 0), cap: shade(c, 0, 0.07) }])) as
-  Record<MarkerCategory, Record<"pad" | "column" | "cap", THREE.Color>>;
+const COLOURS = Object.fromEntries(CATEGORIES.map((c) => [c, { pad: shade(c, -0.05, -0.16), dim: shade(c, -0.3, -0.36), column: shade(c, 0, 0), cap: shade(c, 0, 0.07) }])) as
+  Record<MarkerCategory, Record<"pad" | "dim" | "column" | "cap", THREE.Color>>;
 
 export function makeMarker(d: MarkerData): Marker {
   const c = COLOURS[d.all.category];
@@ -66,8 +76,8 @@ export function makeMarker(d: MarkerData): Marker {
     ground: ANCHOR_RADIUS,
     phase: ((d.lat * 7 + d.lng * 3) % 6.28) + 6.28,
     view: d.all,
-    inFilter: true, members: [], folded: false, facing: 0,
-    column: 0, pad: 0, size: 1, height: 0, iconCategory: d.all.category, icon: 0,
+    inFilter: true, members: [], leader: null, folded: false, facing: 0, aim: { up: 0, pad: 0, recede: 1 },
+    column: 0, pad: 0, icon: 0, recede: 1, hover: 1, press: 1, bump: 0, height: 0, iconCategory: d.all.category,
     pads: c.pad.clone(), columns: c.column.clone(), caps: c.cap.clone(),
   };
 }
@@ -79,18 +89,19 @@ export type Frame = {
   radiusPx: number;
   maxVolume: number;
   selected: string | null;
-  hovered: Marker | null;
-  pressed: boolean;
+  /** Reduced motion: colours and heights change at once. */
+  calm: boolean;
   /** Camera position in the planet's own turning space. */
   camera: THREE.Vector3;
   /** 0: no bobbing, swaying or looping rings. */
   ambient: number;
-  /** Seconds since these countries' ripple began. */
-  ripple: { codes: string[]; age: number; length: number };
+  /** These countries' ripple, 0 to 1. */
+  ripple: { codes: string[]; p: number };
 };
 
 const PARTS_PER_RING = 2;
 const UP = new THREE.Vector3(0, 1, 0);
+const RIGHT = new THREE.Vector3(1, 0, 0);
 
 export class MarkerField {
   readonly group = new THREE.Group();
@@ -107,6 +118,7 @@ export class MarkerField {
   private readonly turn = new THREE.Quaternion();
   private readonly at = new THREE.Vector3();
   private readonly by = new THREE.Vector3();
+  private readonly lean = new THREE.Quaternion();
   private readonly flip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI);
   private readonly none = new THREE.Quaternion();
 
@@ -145,9 +157,9 @@ export class MarkerField {
     mesh.setMatrixAt(i, this.local);
   }
 
-  /** Ease every marker toward where it should be and write the instances. True while anything is still changing. */
+  /** Write every marker's instances. True while a colour or height is still changing. */
   update(markers: Marker[], f: Frame): boolean {
-    const a = 1 - Math.exp(-f.dt / EASE_TAU);
+    const a = f.calm ? 1 : 1 - Math.exp(-f.dt / EASE_TAU);
     const scale = zoomScale(f.radiusPx);
     const n = { disc: 0, column: 0, ring: 0, hit: 0 };
     const iconCount = Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<MarkerCategory, number>;
@@ -160,17 +172,11 @@ export class MarkerField {
     this.hitMarkers = [];
 
     for (const m of markers) {
-      const live = m.view.events > 0 && m.inFilter;
-      const up = live && !m.folded ? 1 : 0;
       const target = COLOURS[m.view.category];
-      m.column = ease(m.column, up);
-      m.pad = ease(m.pad, m.all.events === 0 ? 0 : !live ? 0.5 : m.folded ? 0.8 : 1);
-      m.size = ease(m.size, (m === f.hovered ? (f.pressed ? 0.94 : 1.15) : 1) * (f.selected && m.code !== f.selected ? 0.62 : 1));
+      const pad = m.aim.up ? target.pad : target.dim;
       m.height = ease(m.height, 0.035 + 0.17 * Math.sqrt(f.maxVolume > 0 ? m.view.volume24hUsd / f.maxVolume : 0));
-      m.icon = ease(m.icon, m.iconCategory === m.view.category ? up : 0);
-      if (m.icon === 0) m.iconCategory = m.view.category; // the old icon has shrunk away: grow the new one
       if (Math.abs(m.columns.r - target.column.r) + Math.abs(m.columns.g - target.column.g) + Math.abs(m.columns.b - target.column.b) > 4e-3) changing = true;
-      m.pads.lerp(target.pad, a);
+      m.pads.lerp(pad, a);
       m.columns.lerp(target.column, a);
       m.caps.lerp(target.cap, a);
 
@@ -178,20 +184,24 @@ export class MarkerField {
       this.at.copy(m.dir).multiplyScalar(m.ground);
       m.facing = this.by.copy(f.camera).sub(this.at).normalize().dot(m.dir);
       const h = Math.min(1, Math.max(0, (m.facing - 0.05) / 0.3));
-      const horizon = h * h * (3 - 2 * h);
-      const size = scale * m.size * horizon;
-      if (size * m.pad < 1e-3) continue;
+      const size = scale * m.recede * m.hover * m.press * h * h * (3 - 2 * h);
+      if (size < 1e-3) continue;
 
-      const rippling = f.ripple.age < f.ripple.length && f.ripple.codes.includes(m.code);
-      const bump = rippling ? Math.max(0, 1 - f.ripple.age / 0.5) : 0;
-      const column = Math.max(1e-4, m.height * m.column * (1 + 0.1 * bump));
+      const column = Math.max(1e-4, m.height * m.column * (1 + 0.1 * m.bump));
       const width = Math.min(1, m.column * 1.5);
       const top = PAD_H + column;
       this.turn.setFromUnitVectors(UP, m.dir);
       this.base.compose(this.at, this.turn, this.by.setScalar(size));
 
-      this.discs.setColorAt(n.disc, m.pads);
-      this.set(this.discs, n.disc++, 0, 0, 0, this.none, m.pad, m.pad, m.pad);
+      // A marker can be picked as soon as it starts to grow. A folded one can't.
+      if (m.aim.up && m.facing > 0.15) {
+        this.set(this.hits, n.hit++, 0, 0, 0, this.none, 1, PAD_H + m.height + 0.08, 1);
+        this.hitMarkers.push(m);
+      }
+      if (m.pad > 0.01) {
+        this.discs.setColorAt(n.disc, m.pads);
+        this.set(this.discs, n.disc++, 0, 0, 0, this.none, m.pad, m.pad, m.pad);
+      }
       if (m.column > 0.01) {
         this.columns.setColorAt(n.column, m.columns);
         this.set(this.columns, n.column++, 0, PAD_H, 0, this.none, width, column, width);
@@ -204,12 +214,10 @@ export class MarkerField {
         const camera = this.by.copy(f.camera).sub(this.at.copy(m.dir).multiplyScalar(m.ground)).applyQuaternion(this.turn.invert());
         const angle = Math.atan2(camera.x, camera.z) + f.ambient * 0.2 * Math.sin(f.t * 0.9 + m.phase);
         const bob = f.ambient * 0.003 * Math.sin((f.t * Math.PI * 2) / 3.2 + m.phase);
+        const above = Math.atan2(camera.y, Math.hypot(camera.x, camera.z));
         this.turn.setFromAxisAngle(UP, angle);
+        if (m.iconCategory === "culture") this.turn.multiply(this.lean.setFromAxisAngle(RIGHT, -above * STAR_LEAN));
         this.set(this.icons[m.iconCategory], iconCount[m.iconCategory]++, 0, top + CAP_H + ICON_ABOVE_CAP + bob, 0, this.turn, m.icon, m.icon, m.icon);
-      }
-      if (m.column > 0.5 && m.facing > 0.15) {
-        this.set(this.hits, n.hit++, 0, 0, 0, this.none, 1, top + 0.08, 1);
-        this.hitMarkers.push(m);
       }
 
       const ring = (p: number, grow: number, alpha: number) => {
@@ -223,9 +231,10 @@ export class MarkerField {
           const p = (f.t / 2.2 + j / PARTS_PER_RING) % 1;
           ring(p, 2.4, (1 - p) * 0.8 * f.ambient);
         }
-      else if (rippling) {
-        const p = f.ripple.age / f.ripple.length;
-        ring(1 - Math.pow(1 - p, 3), 2.2, (1 - p) * 0.85);
+      else if (f.ripple.p < 1 && f.ripple.codes.includes(m.code)) {
+        // One ring. With reduced motion it keeps its size and only fades.
+        if (f.calm) ring(1, 0.6, (1 - f.ripple.p) * 0.85);
+        else ring(EASE.glide(f.ripple.p), 2.2, (1 - f.ripple.p) * 0.85);
       }
     }
 
@@ -255,7 +264,7 @@ export class MarkerField {
 
 /** The top of a marker in the planet's space, for its label and badge. */
 export function markerTop(m: Marker, radiusPx: number, above: number, out: THREE.Vector3): THREE.Vector3 {
-  return out.copy(m.dir).multiplyScalar(m.ground + (PAD_H + m.height * m.column + above) * zoomScale(radiusPx) * m.size);
+  return out.copy(m.dir).multiplyScalar(m.ground + (PAD_H + m.height * m.column + above) * zoomScale(radiusPx) * m.recede * m.hover * m.press);
 }
 
 const ringMaterial = () =>

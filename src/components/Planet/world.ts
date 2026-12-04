@@ -77,11 +77,11 @@ export async function loadWorld(size: keyof typeof DETAIL): Promise<World> {
     let best = 0;
     let most = -Infinity;
     for (let f = 0; f < F; f++) {
-      const p = position.subarray(f * 9, f * 9 + 9);
-      const x = p[0] + p[3] + p[6];
-      const y = p[1] + p[4] + p[7];
-      const z = p[2] + p[5] + p[8];
-      const dot = (x * dir.x + y * dir.y + z * dir.z) / Math.hypot(x, y, z);
+      const i = f * 9;
+      const x = position[i] + position[i + 3] + position[i + 6];
+      const y = position[i + 1] + position[i + 4] + position[i + 7];
+      const z = position[i + 2] + position[i + 5] + position[i + 8];
+      const dot = (x * dir.x + y * dir.y + z * dir.z) / Math.sqrt(x * x + y * y + z * z);
       if (dot > most) { most = dot; best = f; }
     }
     const [a, b, c] = [0, 3, 6].map((k) => new THREE.Vector3().fromArray(position, best * 9 + k));

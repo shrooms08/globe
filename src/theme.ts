@@ -57,6 +57,8 @@ export const theme = {
     yesPill: "#DDF5E6",
     no: "#A92E33", // on noPill (app addition: the design shows no NO price pill; uses the Buy NO edge colour)
     noPill: "#FBE4E3", // app addition, light tint of Buy NO
+    priceUp: "#BFF0D2", // flash on a price that rose
+    priceDown: "#FBD9D7", // or fell
     link: "#2B5BD7", // on panels
     info: "#2B3576", // on surface.info
   },
@@ -66,7 +68,9 @@ export const theme = {
     card: "#FFFFFF", // rows, inputs
     rowShadow: "#E6DAC6", // hard shadow under market rows on the panel (02 Country open)
     hairline: "#EFE5D3", // borders on cream
-    softButton: "#F1E8D8", // back, close, amounts
+    hairlineHover: "#E2D3BB", // market row under the pointer
+    softButton: "#F1E8D8", // back, close, amounts; loading shapes on cream
+    softButtonShine: "#F8F1E5", // the highlight crossing them
     chip: "#16245F",
     chipBorder: "#2A3C8A",
     primary: "#FFFFFF", // connect wallet

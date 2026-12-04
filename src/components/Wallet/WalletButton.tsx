@@ -32,8 +32,8 @@ export default function WalletButton({ wallet, fills }: { wallet: WalletState; f
         type="button"
         data-testid="connect-wallet"
         onClick={wallet.openPicker}
-        className="flex h-11 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full pl-3.5 pr-4 text-[15px] font-bold sm:h-[46px] sm:gap-2.5 sm:pl-[18px] sm:pr-[22px]"
-        style={{ ...font, background: s.primary, color: theme.text.ink, boxShadow: `0 4px 0 ${s.primaryEdge}` }}
+        className="press flex h-11 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full pl-3.5 pr-4 text-[15px] font-bold sm:h-[46px] sm:gap-2.5 sm:pl-[18px] sm:pr-[22px]"
+        style={{ ...font, background: s.primary, color: theme.text.ink, ["--edge" as string]: s.primaryEdge, ["--edge-h" as string]: "4px" }}
       >
         <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d={WALLET_ICON} fill={theme.text.ink} fillRule="evenodd" /></svg>
         <span>Connect<span className="hidden lg:inline"> wallet</span></span>

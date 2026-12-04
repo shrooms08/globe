@@ -9,6 +9,7 @@ import { formatCents, formatVolume, toMarkerCategory, type GlobeEvent, type Glob
 import { inPlay, inPlayFirst, naturalOrder } from "@/lib/outcomes";
 import type { Side } from "@/lib/trade";
 import { CATEGORY_ICON } from "@/components/Home/icons";
+import Roll from "@/components/Home/Roll";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
 const FIGTREE = "var(--font-figtree), sans-serif";
@@ -49,18 +50,38 @@ function BuyButton({ side, price, onClick }: { side: Side; price: number | null;
   );
 }
 
-function Pill({ price }: { price: string }) {
-  const bg = theme.text.yesPill;
+/** The YES price. When it changes, its digits roll, the pill flashes and a badge says by how many cents. */
+function Pill({ usd }: { usd: number }) {
   const fg = theme.text.yes;
-  const changes = useChanges(price);
+  const cents = Math.round(usd * 100);
+  const last = useRef(cents);
+  const [change, setChange] = useState({ n: 0, by: 0 });
+  useEffect(() => {
+    const by = cents - last.current;
+    last.current = cents;
+    if (by) setChange((c) => ({ n: c.n + 1, by }));
+  }, [cents]);
+  const up = change.by > 0;
   return (
     <div
-      key={changes}
-      className={`flex flex-col items-center ${changes ? "price-changed" : ""}`}
-      style={{ ["--flash" as string]: fg, gap: 3, minWidth: 56, padding: "8px 8px", borderRadius: 14, background: bg }}
+      data-testid="yes-pill"
+      className="relative flex flex-col items-center"
+      style={{ gap: 3, minWidth: 58, padding: 8, borderRadius: 14, background: theme.text.yesPill }}
     >
-      <span style={{ font: `700 11px ${FIGTREE}`, color: fg, letterSpacing: "0.05em" }}>YES</span>
-      <span style={{ font: `800 20px/1 ${GABARITO}`, color: fg }}>{price}</span>
+      {change.n > 0 && <span key={change.n} aria-hidden="true" className="pill-changed absolute inset-0 rounded-[14px]" style={{ ["--flash" as string]: up ? theme.text.priceUp : theme.text.priceDown }} />}
+      <span className="relative" style={{ font: `700 11px ${FIGTREE}`, color: fg, letterSpacing: "0.05em" }}>YES</span>
+      <span className="relative" style={{ font: `800 20px/1 ${GABARITO}` }}><Roll text={formatCents(usd)} color={fg} /></span>
+      {change.n > 0 && (
+        <span
+          key={-change.n}
+          aria-hidden="true"
+          data-testid="price-change"
+          className="change pointer-events-none absolute -right-1.5 -top-2.5 h-5 rounded-full px-1.5"
+          style={{ background: up ? theme.surface.buyYes : theme.surface.buyNo, color: theme.text.onDark, font: `800 11px/20px ${GABARITO}` }}
+        >
+          {up ? "+" : "-"}{Math.abs(change.by)}
+        </span>
+      )}
     </div>
   );
 }
@@ -111,8 +132,11 @@ function Outcomes({ event, spotlight, onBuy }: { event: GlobeEvent; spotlight: s
   );
 }
 
-export default function MarketRow({ event, expanded, spotlight, onToggle, onBuy }: {
-  event: GlobeEvent; expanded: boolean; spotlight: string | null; onToggle: () => void; onBuy: (market: GlobeMarket, side: Side) => void;
+export default function MarketRow({ event, place, expanded, spotlight, onToggle, onBuy }: {
+  event: GlobeEvent;
+  /** In the list, for coming in one after the other. */
+  place: number;
+  expanded: boolean; spotlight: string | null; onToggle: () => void; onBuy: (market: GlobeMarket, side: Side) => void;
 }) {
   const cat = toMarkerCategory(event.category);
   const lead = inPlayFirst(event.markets)[0];
@@ -121,7 +145,12 @@ export default function MarketRow({ event, expanded, spotlight, onToggle, onBuy 
   return (
     <div
       data-testid="market-row"
-      style={{ background: s.card, border: `2px solid ${s.hairline}`, borderRadius: 18, boxShadow: `0 3px 0 ${s.rowShadow}` }}
+      data-calm="none"
+      className="row enter"
+      style={{
+        ["--line" as string]: s.hairline, ["--line-hover" as string]: s.hairlineHover, ["--edge" as string]: s.rowShadow, ["--rise" as string]: "8px",
+        ["--enter-ms" as string]: "320ms", ["--wait" as string]: `calc(var(--in, 0ms) + ${120 + place * 40}ms)`, background: s.card, borderRadius: 18,
+      }}
     >
       <button
         type="button"
@@ -146,7 +175,7 @@ export default function MarketRow({ event, expanded, spotlight, onToggle, onBuy 
             {formatVolume(event.volume24hUsd)} · 24h{several ? ` · ${event.openMarkets} outcomes` : ""}
           </span>
         </div>
-        {lead ? <Pill price={formatCents(lead.yesPriceUsd)} /> : <span style={{ font: `600 13px ${FIGTREE}`, color: theme.text.inkQuiet }}>Closed</span>}
+        {lead ? <Pill key={lead.marketId} usd={lead.yesPriceUsd} /> : <span style={{ font: `600 13px ${FIGTREE}`, color: theme.text.inkQuiet }}>Closed</span>}
       </button>
       {expanded && <Outcomes event={event} spotlight={spotlight} onBuy={onBuy} />}
     </div>

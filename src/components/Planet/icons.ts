@@ -35,27 +35,28 @@ const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
 const ball = (r: number, detail: number) => new THREE.IcosahedronGeometry(r, detail);
 const rod = (r: number, h: number, sides = 8) => new THREE.CylinderGeometry(r, r, h, sides);
 
-/** A football: the 12 corners of an icosahedron are the ink patches. The small version just darkens every third face. */
-function football(phone: boolean) {
-  if (phone) return part(ball(0.027, 0), (f) => (f % 3 === 0 ? INK : CREAM));
+/** A cream football: the 12 corners of an icosahedron are the ink patches, 60 of its 180 faces. */
+function football() {
   const tips: THREE.Vector3[] = [];
   const base = ball(1, 0).attributes.position;
   for (let i = 0; i < base.count; i++) tips.push(new THREE.Vector3().fromBufferAttribute(base, i));
   const isTip = (v: THREE.Vector3) => tips.some((t) => t.distanceTo(v.clone().normalize()) < 1e-3);
-  return part(ball(0.027, 1), (_, corners) => (corners.some(isTip) ? INK : CREAM));
+  return part(ball(0.028, 2), (_, corners) => (corners.some(isTip) ? INK : CREAM));
 }
 
-function star(phone: boolean) {
-  const s = new THREE.Shape();
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 ? 0.013 : 0.031;
+/** Five points, raised in the middle on both sides, so some of its facets always catch the light. */
+function star() {
+  const rim = Array.from({ length: 10 }, (_, i) => {
     const a = Math.PI / 2 + (i * Math.PI) / 5;
-    if (i) s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-    else s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-  }
-  const bevel = phone ? { bevelEnabled: false } : { bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.002, bevelSegments: 1 };
-  const g = new THREE.ExtrudeGeometry(s, { depth: 0.008, ...bevel });
-  g.center();
+    const r = i % 2 ? 0.0145 : 0.035;
+    return [Math.cos(a) * r, Math.sin(a) * r, 0];
+  });
+  const faces = rim.flatMap((p, i) => {
+    const next = rim[(i + 1) % 10];
+    return [p, next, [0, 0, 0.012], next, p, [0, 0, -0.012]].flat();
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(faces, 3));
   return part(g, CREAM);
 }
 
@@ -70,7 +71,7 @@ export function iconGeometry(cat: MarkerCategory, phone: boolean): THREE.BufferG
       part(box(0.026, 0.003, 0.006), INK, { y: 0.0115 }),
       part(box(0.02, 0.024, 0.003), accent, { y: 0.022, rz: 0.12 }),
     ],
-    sports: () => [football(phone)],
+    sports: () => [football()],
     weather: () =>
       phone
         ? [part(ball(0.021, 1), CREAM, { x: 0.01, y: 0.006 }), part(ball(0.016, 1), CREAM, { x: -0.017, y: -0.002 })]
@@ -84,7 +85,7 @@ export function iconGeometry(cat: MarkerCategory, phone: boolean): THREE.BufferG
       ...[[-0.017, 0.018], [0, 0.03], [0.017, 0.044]].map(([x, h], i) => part(box(0.012, h, 0.012), i === 2 ? accent : CREAM, { x, y: -0.022 + h / 2 })),
       part(box(0.054, 0.004, 0.016), INK, { y: -0.024 }),
     ],
-    culture: () => [star(phone)],
+    culture: () => [star()],
     esports: () => [
       part(box(0.044, 0.02, 0.016), CREAM, { y: 0.002 }),
       part(rod(0.011, 0.016), CREAM, { ...flat, x: -0.021, y: -0.006 }),

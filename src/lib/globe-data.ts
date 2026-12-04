@@ -169,6 +169,9 @@ export function countryStats(data: GlobeFile, code: string, filter: MarkerCatego
   return { events: mine.events, volume24hUsd: mine.volume24hUsd, rank, mostly: filter ?? markerCategory(c) };
 }
 
+/** "the United States", "the Netherlands", but "Nigeria". */
+export const withThe = (name: string) => (/^(United|European|Netherlands|Philippines|Bahamas|Maldives|Gambia|Dominican Rep|Central African|Republic)|Islands$/.test(name) ? `the ${name}` : name);
+
 /** 1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st ... */
 export function ordinal(n: number): string {
   const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";

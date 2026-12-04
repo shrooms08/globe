@@ -4,6 +4,8 @@
 import { theme } from "@/theme";
 import { formatCents, type Mover, type Movers } from "@/lib/globe-data";
 import { isPlainYes } from "@/lib/outcomes";
+import { shortOutcome, shortTitle } from "@/lib/short-title";
+import Roll from "./Roll";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
 const FIGTREE = "var(--font-figtree), sans-serif";
@@ -29,31 +31,35 @@ export default function WhatMoved({ movers, group, onPick }: { movers: Movers | 
       className="pointer-events-auto flex w-full items-center gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:w-auto sm:max-w-full sm:gap-2.5"
       style={{ fontFamily: FIGTREE, color: theme.text.onDark }}
     >
-      <h2 className="flex-none rounded-full px-3 py-1.5 text-[13px] font-bold leading-tight" style={{ background: s.chip, border: `1.5px solid ${s.chipBorder}` }}>
+      <h2 className="enter flex-none rounded-full px-3 py-1.5 text-[13px] font-bold leading-tight" style={{ ["--wait" as string]: "480ms", background: s.chip, border: `1.5px solid ${s.chipBorder}` }}>
         What moved
         <span data-testid="moved-window" className="block text-[12px] font-semibold" style={{ color: theme.text.onDarkQuiet }}>
           {windowLabel(movers!.windowMinutes)}
         </span>
       </h2>
-      {list.map((m) => {
+      {list.map((m, i) => {
         const up = m.points > 0;
-        const label = isPlainYes(m.outcomeTitle) ? m.eventTitle : `${m.outcomeTitle} · ${m.eventTitle}`;
+        const outcome = isPlainYes(m.outcomeTitle) ? null : m.outcomeTitle;
         return (
           <button
             key={m.marketId}
             type="button"
             data-testid="mover"
-            title={label}
+            title={outcome ? `${m.eventTitle} · ${outcome}` : m.eventTitle}
             onClick={() => onPick(m)}
-            className="flex h-[52px] flex-none cursor-pointer items-center gap-2.5 rounded-full pl-2.5 pr-4 text-left"
-            style={{ background: s.chip, border: `1.5px solid ${s.chipBorder}`, boxShadow: `0 3px 0 ${s.navyButtonEdge}` }}
+            className="press enter flex h-[52px] flex-none cursor-pointer items-center gap-2.5 rounded-full pl-2.5 pr-4 text-left"
+            style={{ background: s.chip, border: `1.5px solid ${s.chipBorder}`, ["--edge" as string]: s.navyButtonEdge, ["--wait" as string]: `${520 + i * 60}ms` }}
           >
             <span className="grid size-8 flex-none place-items-center rounded-full text-[12px]" style={{ background: s.primary, color: theme.text.ink, fontFamily: GABARITO, fontWeight: 800 }}>
               {m.code}
             </span>
-            <span className="w-[132px] sm:w-[150px]">
+            <span className="w-[176px] sm:w-[200px]">
               <span className="block truncate text-[13px] font-bold leading-tight">{m.name}</span>
-              <span className="block truncate text-[12px] font-medium leading-tight" style={{ color: theme.text.onDarkQuiet }}>{label}</span>
+              {/* The event first; a long title gives way before the outcome does. */}
+              <span data-testid="mover-label" className="flex text-[12px] font-medium leading-tight" style={{ color: theme.text.onDarkQuiet }}>
+                <span className="min-w-[40%] truncate">{shortTitle(m.eventTitle)}</span>
+                {outcome && <span className="min-w-0 max-w-[60%] flex-none truncate whitespace-pre"> · {shortOutcome(outcome)}</span>}
+              </span>
             </span>
             <span
               className="rounded-full px-2 py-1 text-[12px] font-bold tabular-nums"
@@ -61,7 +67,7 @@ export default function WhatMoved({ movers, group, onPick }: { movers: Movers | 
             >
               {up ? "↑ +" : "↓ -"}{Math.round(Math.abs(m.points))} pts
             </span>
-            <span className="text-[15px] font-bold tabular-nums">{formatCents(m.priceNow)}</span>
+            <span className="text-[15px] font-bold"><Roll text={formatCents(m.priceNow)} color={theme.text.onDark} /></span>
           </button>
         );
       })}

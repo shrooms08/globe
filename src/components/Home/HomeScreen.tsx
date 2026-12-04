@@ -7,21 +7,25 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Planet from "@/components/Planet";
 import CountryPanel from "@/components/Country/CountryPanel";
-import { PANEL_SPACE_PX } from "@/components/Planet/layout";
+import { PANEL_SPACE_PX, type SheetStop } from "@/components/Planet/layout";
 import { theme, type MarkerCategory } from "@/theme";
-import { formatCount, toMarkerCategory, totalsFor, type GlobeFile, type Mover } from "@/lib/globe-data";
+import { formatCount, toMarkerCategory, totalsFor, withThe, type GlobeFile, type Mover } from "@/lib/globe-data";
 import WalletButton from "@/components/Wallet/WalletButton";
 import { useWallet } from "@/components/Wallet/useWallet";
 import { orderName, STEP_TEXT, useOrder } from "@/components/Trade/useOrder";
 import Counter from "./Counter";
 import Chips from "./Chips";
 import { useGlobeData } from "./useGlobeData";
+import { useLinger } from "./useLinger";
 import { useRipples } from "./useRipples";
 import { useWhereAmI } from "./useWhereAmI";
 import FlatWorld from "./FlatWorld";
 import WhatMoved from "./WhatMoved";
 
 const WalletPicker = dynamic(() => import("@/components/Wallet/WalletPicker"), { ssr: false });
+
+const HINT_KEY = "globe-hint-gone";
+const PANEL_LEAVES_MS = 360;
 
 const GABARITO = "var(--font-gabarito), sans-serif";
 const FIGTREE = "var(--font-figtree), sans-serif";
@@ -45,15 +49,15 @@ function Wordmark() {
   );
 }
 
-function WholeWorldButton({ onClick, testId }: { onClick: () => void; testId: string }) {
+function WholeWorldButton({ onClick, testId, className }: { onClick: () => void; testId: string; className: string }) {
   const s = theme.surface;
   return (
     <button
       type="button"
       data-testid={testId}
       onClick={onClick}
-      className="pointer-events-auto flex h-11 flex-none cursor-pointer items-center gap-2 whitespace-nowrap rounded-full pl-3 pr-[18px] text-[15px]"
-      style={{ background: s.chip, border: `1.5px solid ${s.chipBorder}`, color: theme.text.onDark, fontFamily: FIGTREE, fontWeight: 600 }}
+      className={`press enter pointer-events-auto h-11 flex-none cursor-pointer items-center gap-2 whitespace-nowrap rounded-full pl-3 pr-[18px] text-[15px] ${className}`}
+      style={{ ["--edge" as string]: s.navyButtonEdge, ["--rise" as string]: "8px", background: s.chip, border: `1.5px solid ${s.chipBorder}`, color: theme.text.onDark, fontFamily: FIGTREE, fontWeight: 600 }}
     >
       <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M14.5 6l-6 6 6 6 1.5-1.5-4.5-4.5 4.5-4.5z" fill={theme.text.onDark} />
@@ -62,9 +66,6 @@ function WholeWorldButton({ onClick, testId }: { onClick: () => void; testId: st
     </button>
   );
 }
-
-/** "the United States", "the Netherlands", but "Nigeria". */
-const withThe = (name: string) => (/^(United|European|Netherlands|Philippines|Bahamas|Maldives|Gambia|Dominican Rep|Central African|Republic)|Islands$/.test(name) ? `the ${name}` : name);
 
 export default function HomeScreen({ initial }: { initial: GlobeFile }) {
   const { data, reconnecting } = useGlobeData(initial);
@@ -81,9 +82,20 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
   const [flat, setFlat] = useState(false); // no WebGL: a list of countries instead of the planet
   const onUnsupported = useCallback(() => setFlat(true), []);
   const ripples = useRipples(data, filter ?? "all");
+  const [sheet, setSheet] = useState<SheetStop>("peek"); // phones: how far the country's panel is up
+  const [zoomed, setZoomed] = useState(false);
+  const [reset, setReset] = useState(0);
+  const [hintGone, setHintGone] = useState(false); // after the first drag, for this session
+  useEffect(() => { if (sessionStorage.getItem(HINT_KEY)) setHintGone(true); }, []);
+  const onDragged = useCallback(() => {
+    sessionStorage.setItem(HINT_KEY, "1");
+    setHintGone(true);
+  }, []);
 
   const select = useCallback((code: string | null) => { setFocus(null); setSelected(code); }, []);
   const goHome = useCallback(() => select(null), [select]);
+  const pick = useCallback((code: string | null) => { setSheet("peek"); select(code); }, [select]);
+  const wholeWorld = () => (selected ? goHome() : setReset((n) => n + 1));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") goHome(); };
     window.addEventListener("keydown", onKey);
@@ -100,6 +112,10 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
   const open = selected !== null && data.countries.some((c) => c.code === selected);
   useEffect(() => { if (selected && !open) goHome(); }, [selected, open, goHome]);
 
+  const shown = useLinger(open ? selected : null, PANEL_LEAVES_MS); // the panel stays while it slides away
+  const panel = data.countries.some((c) => c.code === shown) ? shown : null;
+  const back = open || zoomed;
+
   const chips = (className?: string) => (
     <Chips allCount={data.totals.activeEvents} counts={counts} filter={filter} onFilter={setFilter} className={className} />
   );
@@ -114,49 +130,48 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
       />
 
       {flat ? (
-        <FlatWorld data={data} filter={filter} totals={totals} selected={selected} onSelect={select} />
+        <FlatWorld data={data} filter={filter} totals={totals} selected={selected} onSelect={(code) => { setSheet("half"); select(code); }} />
       ) : (
-        <Planet data={data} filter={filter} selected={selected} onSelect={select} start={here?.code ?? null} ripples={ripples} onUnsupported={onUnsupported} />
+        <Planet
+          data={data} filter={filter} selected={selected} onSelect={pick} sheet={sheet} start={here?.code ?? null} ripples={ripples}
+          reset={reset} onZoomed={setZoomed} onDragged={onDragged} onUnsupported={onUnsupported}
+        />
       )}
 
-      {/* Top: wordmark (left), counter (Home only), room for the wallet button (right). On mobile in a country the
-          wordmark gives way to the Whole world button. */}
+      {/* Top: wordmark (left), counter (Home, and on phones until the sheet covers it), room for the wallet button (right).
+          On phones the wordmark gives way to the Whole world button. */}
       <div className="pointer-events-none absolute inset-x-[22px] top-[calc(env(safe-area-inset-top)+14px)] z-[3] flex flex-col items-start gap-5 sm:inset-x-9 sm:top-7 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:gap-0">
-        <div className={open ? "hidden sm:block" : ""}>
+        <div className={back ? "hidden sm:block" : ""}>
           <Wordmark />
         </div>
-        {open && (
-          <div className="sm:hidden">
-            <WholeWorldButton onClick={goHome} testId="whole-world-mobile" />
-          </div>
-        )}
-        <div
-          className="self-center transition-opacity duration-300"
-          style={{ opacity: open ? 0 : 1, visibility: open ? "hidden" : "visible" }}
-        >
-          <Counter totals={totals} />
+        {back && <WholeWorldButton onClick={wholeWorld} testId="whole-world-mobile" className="flex sm:hidden" />}
+        <div className={`overlay self-center ${open ? "sm:invisible sm:opacity-0" : ""} ${open && sheet === "full" ? "max-sm:invisible max-sm:opacity-0" : ""}`}>
+          <Counter totals={totals} filter={filter} />
         </div>
         <div aria-hidden="true" className="hidden sm:block" />
       </div>
 
       {/* Where the visitor is: under the counter on mobile, under the wordmark on desktop (clear of the planet). */}
-      {here && !open && !reconnecting && !order.state && (
+      {here && !reconnecting && !order.state && (
+        <div className="overlay" data-hidden={open}>
         <button
           type="button"
           data-testid="you-are-here"
-          onClick={() => select(here.code)}
-          className="absolute left-1/2 top-[calc(env(safe-area-inset-top)+134px)] z-[3] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 cursor-pointer truncate rounded-full px-3.5 py-1.5 text-[13px] max-sm:min-h-11 sm:left-9 sm:top-[92px] sm:max-w-none sm:translate-x-0 sm:text-sm"
-          style={{ background: theme.surface.chip, border: `1.5px solid ${theme.surface.chipBorder}`, color: theme.text.onDark, fontFamily: FIGTREE, fontWeight: 600 }}
+          onClick={() => pick(here.code)}
+          className="enter absolute left-1/2 top-[calc(env(safe-area-inset-top)+134px)] z-[3] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 cursor-pointer truncate rounded-full px-3.5 py-1.5 text-[13px] max-sm:min-h-11 sm:left-9 sm:top-[92px] sm:max-w-none sm:translate-x-0 sm:text-sm"
+          style={{ ["--wait" as string]: "800ms", background: theme.surface.chip, border: `1.5px solid ${theme.surface.chipBorder}`, color: theme.text.onDark, fontFamily: FIGTREE, fontWeight: 600 }}
         >
           You are in {withThe(here.name)} · {formatCount(here.activeEvents)} live market{here.activeEvents === 1 ? "" : "s"}
           {where?.tradingAllowed === false && " · browsing only"}
         </button>
+        </div>
       )}
 
       {/* Wallet: top right, or left of the panel while a country is open on desktop (screen 02). */}
       <div
-        className="absolute right-[22px] top-[calc(env(safe-area-inset-top)+14px)] z-[5] sm:right-[var(--wallet-right)] sm:top-7"
-        style={{ ["--wallet-right" as string]: `${open ? PANEL_SPACE_PX + 12 : 36}px` }}
+        className="wallet-spot absolute right-[22px] top-[calc(env(safe-area-inset-top)+14px)] z-[5] sm:right-9 sm:top-7"
+        data-moved={open}
+        style={{ ["--aside" as string]: `${36 - PANEL_SPACE_PX - 12}px` }}
       >
         <WalletButton wallet={wallet} fills={order.fills} />
       </div>
@@ -192,32 +207,37 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
         </div>
       )}
 
-      {open ? (
-        <>
-          {/* One chip row. Desktop: Whole world bottom-left (screen 02) with the chips beside it, left of the
-              panel. Mobile: chips just above the bottom sheet (Whole world sits at the top). */}
-          <div
-            className="pointer-events-none absolute inset-x-0 bottom-[calc(58dvh+12px)] z-[3] flex items-center gap-3 sm:bottom-8 sm:left-9 sm:right-[var(--panel-space)]"
-            style={{ ["--panel-space" as string]: `${PANEL_SPACE_PX + 12}px` }}
-          >
-            <div className="hidden sm:block">
-              <WholeWorldButton onClick={goHome} testId="whole-world" />
-            </div>
-            {chips("min-w-0 flex-1 px-4 sm:px-0")}
-          </div>
-          <CountryPanel data={data} code={selected} filter={filter} wallet={wallet} order={order} canTrade={where?.tradingAllowed !== false} focus={focus} onClose={goHome} onSelect={select} />
-        </>
-      ) : (
-        /* Home bottom: what moved, category chips, and the hint below them, where no marker reaches. */
-        <div className="pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+10px)] z-[3] flex flex-col items-center gap-2.5">
-          <WhatMoved movers={data.movers} group={filter ?? "all"} onPick={(m) => { setFocus(m); setSelected(m.code); }} />
-          {chips()}
-          {!flat && <span data-testid="hint" className="rounded-full px-3 py-0.5 text-[12px] sm:text-[13px]" style={{ background: theme.background.deepSpace, fontFamily: FIGTREE, fontWeight: 600, color: theme.text.onDarkQuiet }}>
-            <span className="sm:hidden">Drag to spin · Tap a marker</span>
-            <span className="hidden sm:inline">Drag to spin · Taller markers traded more today</span>
-          </span>}
+      {back && <WholeWorldButton onClick={wholeWorld} testId="whole-world" className={`absolute bottom-8 left-9 z-[3] hidden sm:flex ${open ? "" : "max-[1340px]:bottom-[168px]"}`} />}
+
+      {/* Wide screens keep the chips beside an open country: next to Whole world, left of the panel. */}
+      {open && (
+        <div
+          className="fade-in pointer-events-none absolute bottom-7 left-[204px] right-[var(--panel-space)] z-[3] hidden sm:flex"
+          style={{ ["--panel-space" as string]: `${PANEL_SPACE_PX + 12}px` }}
+        >
+          {chips("min-w-0 flex-1")}
         </div>
       )}
+      {panel && (
+        <CountryPanel
+          data={data} code={panel} leaving={!open} filter={filter} onFilter={setFilter} wallet={wallet} order={order} canTrade={where?.tradingAllowed !== false}
+          focus={focus} sheet={sheet} onSheet={setSheet} onClose={goHome} onSelect={select}
+        />
+      )}
+
+      {/* Home bottom: what moved, category chips, and the hint below them, where no marker reaches. */}
+      <div data-hidden={open} className="overlay pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+10px)] z-[3] flex flex-col items-center gap-2.5">
+        <WhatMoved movers={data.movers} group={filter ?? "all"} onPick={(m) => { setSheet("full"); setFocus(m); setSelected(m.code); }} />
+        {chips()}
+        {!flat && (
+          <div className="hint" data-hidden={hintGone}>
+            <span data-testid="hint" className="enter block rounded-full px-3 py-0.5 text-[12px] sm:text-[13px]" style={{ ["--rise" as string]: "6px", ["--wait" as string]: "1600ms", background: theme.background.deepSpace, fontFamily: FIGTREE, fontWeight: 600, color: theme.text.onDarkQuiet }}>
+              <span className="sm:hidden">Drag to spin · Tap a marker</span>
+              <span className="hidden sm:inline">Drag to spin · Taller markers traded more today</span>
+            </span>
+          </div>
+        )}
+      </div>
     </>
   );
 }

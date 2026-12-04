@@ -5,19 +5,23 @@
 // (up to 8, rows expand to outcomes), "See all N events" (loads /api/countries/<CODE>), prices time, Nearby.
 // Follows the category filter: list, counts and header numbers are for the chosen category.
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { theme, type MarkerCategory } from "@/theme";
 import {
-  CATEGORY_NAME, countryCategories, countryStats, distanceKm, formatCount, formatVolume, ordinal, toMarkerCategory,
+  CATEGORY_NAME, countryCategories, countryStats, distanceKm, formatCount, formatVolume, ordinal, toMarkerCategory, withThe,
   type GlobeEvent, type GlobeFile, type GlobeMarket, type Mover,
 } from "@/lib/globe-data";
+import { CATEGORY_ICON } from "@/components/Home/icons";
 import { ANCHOR_OVERRIDES } from "@/components/Planet/anchors";
+import type { SheetStop } from "@/components/Planet/layout";
+import Skeleton from "@/components/Skeleton";
 import type { Side } from "@/lib/trade";
 import type { WalletState } from "@/components/Wallet/useWallet";
 import type { OrderControl } from "@/components/Trade/useOrder";
 import MarketRow from "./MarketRow";
 import { useCountryFile } from "./useCountryFile";
 import { useLivePrices } from "./useLivePrices";
+import { useSheet } from "./useSheet";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
 const FIGTREE = "var(--font-figtree), sans-serif";
@@ -26,42 +30,7 @@ const TOP_ROWS = 8;
 const NEARBY = 4;
 const LONG_NAME = 11; // longer country names are smaller and may take two lines
 
-// Mobile bottom sheet height, as a share of the screen. The handle drags or taps between the two.
-const SHEET_LOW = 58;
-const SHEET_HIGH = 88;
-const SHEET_DRAG_PX = 40;
-
-function useSheet() {
-  const [high, setHigh] = useState(false);
-  const [dragged, setDragged] = useState<number | null>(null); // height while dragging, in % of the screen
-  const drag = useRef({ y: 0, moved: false, active: false });
-  const base = high ? SHEET_HIGH : SHEET_LOW;
-  const handle = {
-    "aria-expanded": high,
-    "aria-label": high ? "Make the panel smaller" : "Make the panel taller",
-    onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
-      e.currentTarget.setPointerCapture(e.pointerId);
-      drag.current = { y: e.clientY, moved: false, active: true };
-    },
-    onPointerMove: (e: PointerEvent<HTMLButtonElement>) => {
-      const dy = e.clientY - drag.current.y;
-      if (!drag.current.active || (!drag.current.moved && Math.abs(dy) < 5)) return;
-      drag.current.moved = true;
-      setDragged(Math.min(SHEET_HIGH, Math.max(SHEET_LOW, base - (dy / window.innerHeight) * 100)));
-    },
-    onPointerUp: (e: PointerEvent<HTMLButtonElement>) => {
-      const dy = e.clientY - drag.current.y;
-      if (drag.current.moved && Math.abs(dy) > SHEET_DRAG_PX) setHigh(dy < 0);
-      drag.current.active = false;
-      setDragged(null);
-    },
-    onPointerCancel: () => { drag.current.active = false; setDragged(null); },
-    // A drag also ends in a click; only a real tap (or the keyboard, detail 0) toggles.
-    onClick: (e: { detail: number }) => { if (!drag.current.moved || e.detail === 0) setHigh((h) => !h); },
-  };
-  const expand = useCallback(() => setHigh(true), []);
-  return { expand, height: `${dragged ?? base}dvh`, dragging: dragged !== null, handle };
-}
+const PANEL_IN_MS = 900; // opening, rows included
 
 const anchorOf = (c: { code: string; lat: number; lng: number }) => ANCHOR_OVERRIDES[c.code] ?? { lat: c.lat, lng: c.lng };
 
@@ -78,22 +47,32 @@ function StatCard({ value, label, testId }: { value: string; label: string; test
 export default function CountryPanel({
   data,
   code,
+  leaving,
   filter,
+  onFilter,
   wallet,
   order,
   canTrade,
   focus,
+  sheet: stop,
+  onSheet,
   onClose,
   onSelect,
 }: {
   data: GlobeFile;
   code: string;
+  /** Closed, and on its way out. */
+  leaving: boolean;
   filter: MarkerCategory | null;
+  onFilter: (f: MarkerCategory | null) => void;
   wallet: WalletState;
   order: OrderControl;
   canTrade: boolean;
   /** Open on this outcome (tapped in "What moved"). */
   focus: Mover | null;
+  /** Phones: how far the sheet is up. */
+  sheet: SheetStop;
+  onSheet: (s: SheetStop) => void;
   onClose: () => void;
   onSelect: (code: string) => void;
 }) {
@@ -108,7 +87,13 @@ export default function CountryPanel({
     setExpanded(null);
   }, [code, filter]);
 
-  const sheet = useSheet();
+  const panel = useRef<HTMLElement>(null);
+  const sheet = useSheet(panel, stop, leaving, onSheet, onClose);
+  const [settled, setSettled] = useState(false); // later lists don't wait for the panel to come in
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(true), PANEL_IN_MS);
+    return () => clearTimeout(t);
+  }, []);
   const [trade, setTrade] = useState<{ event: GlobeEvent; market: GlobeMarket; side: Side } | null>(null);
   useEffect(() => setTrade(null), [code]);
   const live = useLivePrices(code, filter, trade?.event.eventId ?? null, expanded);
@@ -117,30 +102,29 @@ export default function CountryPanel({
   const needFile = showAll || filter !== null;
   const { file, error } = useCountryFile(code, needFile, data.pulledAt);
 
-  // All events in the current view (null until the country file has loaded, when it is needed).
-  const events: GlobeEvent[] | null = useMemo(() => {
-    if (!filter && !showAll) return country.topEvents;
-    if (!file) return null;
-    return filter ? file.events.filter((e) => toMarkerCategory(e.category) === filter) : file.events;
-  }, [filter, showAll, file, country]);
+  // All events in the current view. Until the country's file has loaded, the first of them: the top events start the same list.
+  const events: GlobeEvent[] = useMemo(() => {
+    const all = needFile && file ? file.events : country.topEvents;
+    return filter ? all.filter((e) => toMarkerCategory(e.category) === filter) : all;
+  }, [filter, needFile, file, country]);
+  const loading = needFile && !file && !error;
   // Expand the tapped outcome's market once its list is here; outside the top markets it is under "See all".
-  const { expand } = sheet;
   const focused = useRef<Mover | null>(null);
   useEffect(() => {
-    if (!focus || !events || focused.current === focus) return;
-    if (!events.slice(0, TOP_ROWS).some((e) => e.eventId === focus.eventId)) setShowAll(true);
+    if (!focus || focused.current === focus) return;
+    const listed = events.slice(0, TOP_ROWS).some((e) => e.eventId === focus.eventId);
+    if (!listed && loading) return;
+    if (!listed) setShowAll(true);
     setExpanded(focus.eventId);
-    expand();
     focused.current = focus;
-  }, [focus, events, expand]);
+  }, [focus, events, loading]);
 
   // Live prices replace the ones from the last refresh, unless a refresh has overtaken them.
-  const rows = events
-    ? (showAll ? events : events.slice(0, TOP_ROWS)).map((e) => {
-        const l = live.get(e.eventId);
-        return l && l.fetchedAt >= e.fetchedAt ? { ...e, ...l } : e;
-      })
-    : null;
+  const rows = (showAll ? events : events.slice(0, TOP_ROWS)).map((e) => {
+    const l = live.get(e.eventId);
+    return l && l.fetchedAt >= e.fetchedAt ? { ...e, ...l } : e;
+  });
+  const coming = loading ? Math.max(0, Math.min(showAll ? events.length + 3 : TOP_ROWS, stats.events) - events.length) : 0;
 
   const nearby = useMemo(() => {
     const me = anchorOf(country);
@@ -153,7 +137,7 @@ export default function CountryPanel({
   }, [data, code, country, filter]);
 
   // The oldest fetch time among the prices on show, so the line never claims more than is true.
-  const pricesAt = rows?.length ? rows.reduce((min, e) => (e.fetchedAt < min ? e.fetchedAt : min), rows[0].fetchedAt) : data.pulledAt;
+  const pricesAt = rows.length ? rows.reduce((min, e) => (e.fetchedAt < min ? e.fetchedAt : min), rows[0].fetchedAt) : data.pulledAt;
   const updated = new Date(pricesAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   const catLabel = filter ? CATEGORY_NAME[filter].toLowerCase() : null;
   const s = theme.surface;
@@ -165,25 +149,24 @@ export default function CountryPanel({
 
   return (
     <aside
+      ref={panel}
       data-testid="country-panel"
+      data-leaving={leaving}
+      data-settled={settled}
+      inert={leaving}
       aria-label={`${country.name} markets`}
-      className="pointer-events-auto fixed inset-x-0 bottom-0 z-[4] flex h-[var(--sheet)] flex-col gap-4 rounded-t-[28px] p-5 pb-[calc(env(safe-area-inset-bottom)+16px)] motion-safe:animate-[sheet-in_.3s_ease-out] sm:inset-x-auto sm:bottom-8 sm:right-6 sm:top-6 sm:h-auto sm:w-[440px] sm:gap-5 sm:rounded-[28px] sm:p-7 sm:motion-safe:animate-[panel-in_.3s_ease-out]"
+      className="panel pointer-events-auto fixed z-[4] flex flex-col gap-4 p-5 sm:bottom-8 sm:right-6 sm:top-6 sm:w-[440px] sm:gap-5 sm:rounded-[28px] sm:p-7"
       style={{
-        ["--sheet" as string]: sheet.height,
-        transition: sheet.dragging ? "none" : "height .28s ease-out",
-        background: s.panel, color: theme.text.ink, boxShadow: `0 8px 0 ${s.panelShadow}`, fontFamily: FIGTREE,
+        ["--down" as string]: sheet.down, ["--hidden" as string]: sheet.hidden, ["--shadow" as string]: s.panelShadow,
+        background: s.panel, color: theme.text.ink, fontFamily: FIGTREE,
       }}
     >
+      <div className={`flex-none max-sm:touch-none ${trade ? "sm:hidden" : ""}`} {...sheet.grip}>
       {/* Mobile drag handle */}
-      <button type="button" data-testid="sheet-handle" className="-mb-5 -mt-5 flex h-11 w-full flex-none cursor-grab touch-none items-center justify-center sm:hidden" {...sheet.handle}>
+      <button type="button" data-testid="sheet-handle" className={`${trade ? "-mb-5" : "-mb-1"} -mt-5 flex h-11 w-full cursor-grab items-center justify-center sm:hidden`} {...sheet.handle}>
         <span className="h-[5px] w-11 rounded-full opacity-40" style={{ background: theme.text.inkQuiet }} />
       </button>
-
-      {trade && tradeMarket ? (
-        <TradePanel country={country.name} event={trade.event} market={tradeMarket} closed={tradeClosed} side={trade.side} wallet={wallet} order={order} canTrade={canTrade} onBack={() => setTrade(null)} />
-      ) : (
-      <>
-      {/* Header */}
+      {!trade && (
       <div className="flex items-center" style={{ gap: 14 }}>
         <div
           className="grid flex-none place-items-center"
@@ -207,7 +190,7 @@ export default function CountryPanel({
           type="button"
           aria-label="Close"
           onClick={onClose}
-          className="grid flex-none cursor-pointer place-items-center rounded-full"
+          className="squish grid flex-none cursor-pointer place-items-center rounded-full"
           style={{ width: 44, height: 44, background: s.softButton }}
         >
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
@@ -215,24 +198,37 @@ export default function CountryPanel({
           </svg>
         </button>
       </div>
+      )}
+      </div>
 
-      {/* On phones everything below the name scrolls together, so the list isn't squeezed. On desktop only the list does. */}
+      {trade && tradeMarket ? (
+        <TradePanel country={country.name} event={trade.event} market={tradeMarket} closed={tradeClosed} side={trade.side} wallet={wallet} order={order} canTrade={canTrade} onBack={() => setTrade(null)} />
+      ) : (
+      /* On phones everything below the name scrolls together, so the list isn't squeezed. On desktop only the list does. */
       <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 sm:gap-5 sm:overflow-visible">
-      {/* Stats */}
-      <div className="grid flex-none grid-cols-2" style={{ gap: 10 }}>
+      {stats.events > 0 && <div className="grid flex-none grid-cols-2" style={{ gap: 10 }}>
         <StatCard testId="panel-volume" value={formatVolume(stats.volume24hUsd)} label="traded in 24h" />
         <StatCard
           testId="panel-rank"
           value={stats.rank ? ordinal(stats.rank) : "–"}
           label={catLabel ? `busiest for ${catLabel} today` : "busiest country today"}
         />
-      </div>
+      </div>}
 
       {/* List */}
       {stats.events === 0 ? (
-        <p data-testid="panel-empty" style={{ margin: 0, font: `600 15px/1.4 ${FIGTREE}`, color: theme.text.inkQuiet }}>
-          No {catLabel} markets in {country.name} today.
-        </p>
+        <div data-testid="panel-empty" className="fade-in flex flex-1 flex-col items-center justify-center gap-3 py-6 text-center">
+          <span className="grid size-[72px] place-items-center" style={{ background: s.softButton, clipPath: "polygon(50% 0,93.3% 25%,93.3% 75%,50% 100%,6.7% 75%,6.7% 25%)" }}>
+            <svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d={CATEGORY_ICON[filter ?? "other"]} fill={theme.text.inkQuiet} fillRule="evenodd" /></svg>
+          </span>
+          <span style={{ font: `800 24px/1.15 ${GABARITO}`, textWrap: "balance" }}>No live {catLabel} markets in {withThe(country.name)} right now</span>
+          <span className="max-w-[300px]" style={{ font: `500 14px/1.45 ${FIGTREE}`, color: theme.text.inkQuiet }}>
+            New markets open every day. There {country.activeEvents === 1 ? "is 1 other live market" : `are ${formatCount(country.activeEvents)} other live markets`} here.
+          </span>
+          <button type="button" data-testid="show-all-categories" onClick={() => onFilter(null)} className="press mt-2 flex h-12 cursor-pointer items-center rounded-full px-[22px]" style={{ ["--edge" as string]: s.navyButtonEdge, ["--edge-h" as string]: "4px", background: s.navyButton, color: theme.text.onDark, font: `700 15px ${FIGTREE}` }}>
+            Show all categories
+          </button>
+        </div>
       ) : (
         <>
           <div className="flex flex-none items-baseline justify-between">
@@ -241,7 +237,7 @@ export default function CountryPanel({
                 type="button"
                 data-testid="back-to-top"
                 onClick={() => setShowAll(false)}
-                className="-my-3 flex min-h-11 cursor-pointer items-center"
+                className="squish -my-3 flex min-h-11 cursor-pointer items-center"
                 style={{ gap: 4, font: `700 15px ${FIGTREE}`, color: theme.text.link }}
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
@@ -257,24 +253,23 @@ export default function CountryPanel({
             </span>
           </div>
           <div data-testid="market-list" className="-mx-1 flex flex-none flex-col px-1 pb-1 sm:min-h-0 sm:flex-1 sm:overflow-y-auto" style={{ gap: 10 }}>
-            {rows === null ? (
-              <p style={{ margin: 0, font: `500 14px ${FIGTREE}`, color: theme.text.inkQuiet }}>
-                {error ? `Could not load markets: ${error}` : "Loading markets…"}
-              </p>
-            ) : (
-              rows.map((e) => (
+            {rows.map((e, i) => (
                 <MarketRow
-                  key={e.eventId}
+                  key={`${code} ${e.eventId}`}
+                  place={Math.min(i, TOP_ROWS)}
                   event={e}
                   expanded={expanded === e.eventId}
                   spotlight={focus?.eventId === e.eventId ? focus.marketId : null}
                   onToggle={() => {
-                    if (expanded !== e.eventId && e.openMarkets > 1) sheet.expand(); // room to scroll the outcomes
+                    if (expanded !== e.eventId && e.openMarkets > 1) onSheet("full"); // room to scroll the outcomes
                     setExpanded(expanded === e.eventId ? null : e.eventId);
                   }}
-                  onBuy={(market, side) => { setTrade({ event: e, market, side }); sheet.expand(); }}
+                  onBuy={(market, side) => { setTrade({ event: e, market, side }); onSheet("full"); }}
                 />
-              ))
+              ))}
+            {Array.from({ length: coming }, (_, i) => <Skeleton key={i} className="h-[68px] flex-none rounded-[18px]" />)}
+            {needFile && error && !file && (
+              <p style={{ margin: 0, font: `500 14px ${FIGTREE}`, color: theme.text.inkQuiet }}>Could not load all markets: {error}</p>
             )}
           </div>
           {!showAll && stats.events > TOP_ROWS && (
@@ -282,8 +277,8 @@ export default function CountryPanel({
               type="button"
               data-testid="see-all"
               onClick={() => setShowAll(true)}
-              className="flex flex-none cursor-pointer items-center justify-center rounded-full"
-              style={{ height: 50, background: s.navyButton, color: theme.text.onDark, font: `700 15px ${FIGTREE}`, boxShadow: `0 4px 0 ${s.navyButtonEdge}` }}
+              className="press flex flex-none cursor-pointer items-center justify-center rounded-full"
+              style={{ ["--edge" as string]: s.navyButtonEdge, ["--edge-h" as string]: "4px", height: 50, background: s.navyButton, color: theme.text.onDark, font: `700 15px ${FIGTREE}` }}
             >
               See all {formatCount(stats.events)} events
             </button>
@@ -292,7 +287,7 @@ export default function CountryPanel({
       )}
 
       {/* Footer: prices time and Nearby */}
-      <div className="flex flex-none flex-col" style={{ gap: 10 }}>
+      <div className={`flex-none flex-col ${coming ? "hidden sm:flex" : "flex"}`} style={{ gap: 10 }}>
         <span data-testid="prices-updated" style={{ font: `500 12px ${FIGTREE}`, color: theme.text.inkQuiet }}>
           Prices updated {updated}
         </span>
@@ -306,7 +301,7 @@ export default function CountryPanel({
                   type="button"
                   data-code={c.code}
                   onClick={() => onSelect(c.code)}
-                  className="flex h-11 flex-none cursor-pointer items-center rounded-full sm:h-8"
+                  className="squish flex h-11 flex-none cursor-pointer items-center rounded-full sm:h-8"
                   style={{ gap: 6, padding: "0 12px 0 6px", background: s.softButton, color: theme.text.ink, font: `600 13px ${FIGTREE}` }}
                 >
                   <span
@@ -323,7 +318,6 @@ export default function CountryPanel({
         )}
       </div>
       </div>
-      </>
       )}
     </aside>
   );

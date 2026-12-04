@@ -70,8 +70,10 @@ export async function refreshOnce(): Promise<boolean> {
       throw new Error(`pull returned ${selected.length} events, under half of the current ${current}; keeping the old data for now`);
     state.smallPulls = 0;
 
-    const { globe, countries } = buildSnapshot(selected, new Date().toISOString());
-    globe.movers = await updateMovers(selected, Date.parse(globe.pulledAt));
+    const pulledAt = new Date();
+    const movers = await updateMovers(selected, pulledAt.getTime());
+    const { globe, countries } = buildSnapshot(selected, pulledAt.toISOString());
+    globe.movers = movers;
     await replaceData({ globe, countries });
     const s = jupiterQueue.stats;
     console.log(
