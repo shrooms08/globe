@@ -117,6 +117,8 @@ export type PlanetProps = {
   /** The first time the planet is dragged. */
   onDragged: () => void;
   onUnsupported: () => void;
+  /** The land has arrived and starts to rise. */
+  onLanded: () => void;
 };
 type Inner = PlanetProps & {
   antialias: boolean;
@@ -753,6 +755,7 @@ export default function Planet(props: Inner) {
     /** The land is here: it rises from the sea, and the markers follow. */
     const land = () => {
       landed = true;
+      propsRef.current.onLanded();
       placeCamera();
       spin.updateWorldMatrix(true, false);
       spin.worldToLocal(uniforms.uFront.value.copy(camera.position)).normalize();

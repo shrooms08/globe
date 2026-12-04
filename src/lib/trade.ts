@@ -64,6 +64,14 @@ export type Position = {
 
 export const BROWSING_ONLY = "Trading isn't available in your region. Prices, volumes and every market stay open to explore.";
 
+/** What a price means, in one sentence: whole cents, whole percent. */
+export function explainPrice(usd: number, side: Side): string {
+  const n = Math.round(usd * 100);
+  const [cents, chance] = usd < 0.01 ? ["Under 1¢", "an under 1%"] : usd > 0.99 ? ["Over 99¢", "an over 99%"]
+    : [`${n}¢`, `about ${/^(8.?|11|18)$/.test(String(n)) ? "an" : "a"} ${n}%`];
+  return `${cents} means the market sees ${chance} chance${side === "no" ? " of NO" : ""}. Each share pays $1 if you are right.`;
+}
+
 /** 95.4¢: one decimal when it matters. */
 export const formatPrice = (usd: number) => `${Math.round(usd * 1000) / 10}¢`;
 export const formatDollars = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

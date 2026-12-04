@@ -9,7 +9,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { theme, type MarkerCategory } from "@/theme";
 import {
   CATEGORY_NAME, countryCategories, countryStats, distanceKm, formatCount, formatVolume, ordinal, toMarkerCategory, withThe,
-  type GlobeEvent, type GlobeFile, type GlobeMarket, type Mover,
+  type GlobeEvent, type GlobeFile, type GlobeMarket,
 } from "@/lib/globe-data";
 import { CATEGORY_ICON } from "@/components/Home/icons";
 import { ANCHOR_OVERRIDES } from "@/components/Planet/anchors";
@@ -21,6 +21,7 @@ import type { OrderControl } from "@/components/Trade/useOrder";
 import MarketRow from "./MarketRow";
 import { useCountryFile } from "./useCountryFile";
 import { useLivePrices } from "./useLivePrices";
+import ShareButton from "./ShareButton";
 import { CloseButton, StatCard, View } from "./Views";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
@@ -28,10 +29,12 @@ const FIGTREE = "var(--font-figtree), sans-serif";
 const TradePanel = dynamic(() => import("@/components/Trade/TradePanel"), { ssr: false });
 const TOP_ROWS = 8;
 const NEARBY = 4;
-const LONG_NAME = 11; // longer country names are smaller and may take two lines
+const LONG_NAME = 9; // longer country names are smaller and may take two lines
 const FLIGHT_MS = 1200; // the planet flying to the country, with a little to spare
 const ROWS_PER_FRAME = 2;
 
+/** A market to show opened, and perhaps one of its outcomes. */
+export type Focus = { eventId: string; marketId: string | null };
 /** preview: made-up numbers, from the development demo only. */
 export type Trade = { event: GlobeEvent; market: GlobeMarket; side: Side; preview?: OrderPreview };
 
@@ -78,8 +81,8 @@ function CountryPanel({
   wallet: WalletState;
   order: OrderControl;
   canTrade: boolean;
-  /** Open on this outcome (tapped in "What moved"). */
-  focus: Mover | null;
+  /** Open on this market (tapped in "What moved", or from a link). */
+  focus: Focus | null;
   /** Phones: the sheet is above its lowest stop, so the list is in sight. */
   raised: boolean;
   /** Open on this trade (the development demo). */
@@ -115,7 +118,7 @@ function CountryPanel({
   }, [filter, needFile, file, country]);
   const loading = needFile && !file && !error;
   // Expand the tapped outcome's market once its list is here; outside the top markets it is under "See all".
-  const focused = useRef<Mover | null>(null);
+  const focused = useRef<Focus | null>(null);
   useEffect(() => {
     if (!focus || focused.current === focus) return;
     const listed = events.slice(0, TOP_ROWS).some((e) => e.eventId === focus.eventId);
@@ -179,11 +182,14 @@ function CountryPanel({
           >
             {country.name}
           </div>
-          <div data-testid="panel-sub" style={{ marginTop: 6, font: `600 14px ${FIGTREE}`, color: theme.text.inkQuiet }}>
-            {formatCount(stats.events)} live event{stats.events === 1 ? "" : "s"} · {catLabel ?? `mostly ${CATEGORY_NAME[stats.mostly].toLowerCase()}`}
+          <div data-testid="panel-sub" className="text-[13px] sm:text-sm" style={{ marginTop: 6, fontWeight: 600, color: theme.text.inkQuiet }}>
+            {formatCount(stats.events)} live<span className="hidden sm:inline"> event{stats.events === 1 ? "" : "s"}</span> · {catLabel ?? `mostly ${CATEGORY_NAME[stats.mostly].toLowerCase()}`}
           </div>
         </div>
-        <CloseButton onClick={onClose} />
+        <div className="flex flex-none gap-2">
+          <ShareButton country={country} />
+          <CloseButton onClick={onClose} />
+        </div>
       </div>
 
       {/* On phones everything below the name scrolls together, so the list isn't squeezed. On desktop only the list does. */}

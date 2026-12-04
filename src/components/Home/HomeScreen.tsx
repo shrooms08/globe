@@ -6,11 +6,12 @@
 import dynamic from "next/dynamic";
 import { useCallback, useDeferredValue, useEffect, useMemo, useState, type ComponentType } from "react";
 import Planet from "@/components/Planet";
-import CountryPanel, { type Trade } from "@/components/Country/CountryPanel";
+import CountryPanel, { type Focus, type Trade } from "@/components/Country/CountryPanel";
 import SidePanel from "@/components/Country/SidePanel";
 import { PANEL_SPACE_PX, type SheetStop } from "@/components/Planet/layout";
 import { theme, type MarkerCategory } from "@/theme";
 import { toMarkerCategory, totalsFor, type GlobeFile, type Mover } from "@/lib/globe-data";
+import { countryTitle, HOME_TITLE } from "@/lib/share";
 import WalletButton from "@/components/Wallet/WalletButton";
 import { useWallet, type WalletState } from "@/components/Wallet/useWallet";
 import { useFillMoment } from "@/components/Trade/useFillMoment";
@@ -18,6 +19,7 @@ import { orderName, STEP_TEXT, useOrder, type OrderControl } from "@/components/
 import Counter from "./Counter";
 import Chips from "./Chips";
 import Hint from "./Hint";
+import { useAddress } from "./useAddress";
 import { useGlobeData } from "./useGlobeData";
 import { useLinger } from "./useLinger";
 import { useRipples } from "./useRipples";
@@ -36,6 +38,11 @@ export type Demo = { order: Pick<OrderControl, "state" | "running" | "clear" | "
 export type DemoProps = { data: GlobeFile; onDemo: (d: Demo | null) => void; onOpen: (code: string) => void };
 const DemoOrder: ComponentType<DemoProps> | null = process.env.NODE_ENV === "production" ? null : dynamic(() => import("@/components/Trade/DemoOrder"), { ssr: false });
 
+/** From /country/FR?event=...: what to open once the planet has come in. */
+export type CountryLink = { code: string; eventId: string | null };
+const LINK_AFTER_MS = 1500; // the land has risen
+const NOTE_MS = 8000;
+
 const HINT_KEY = "globe-hint-gone";
 const PANEL_LEAVES_MS = 360;
 
@@ -45,18 +52,16 @@ const { skyGlow, sky, deepSpace } = theme.background;
 // Screen 02 moves the background glow left with the planet (35% instead of 50%).
 const COUNTRY_GRADIENT = `radial-gradient(120% 95% at 35% 32%, ${skyGlow} 0%, ${sky} 48%, ${deepSpace} 100%)`;
 
+/** The lockup: design "Lockup and tagline". */
 function Wordmark() {
   return (
-    <div className="flex flex-col gap-[3px]">
-      <span
-        className="text-[28px] leading-none tracking-[-0.02em] sm:text-[34px]"
-        style={{ fontFamily: GABARITO, fontWeight: 800, color: theme.text.onDark }}
-      >
-        Globe
-      </span>
-      <span className="text-sm leading-none sm:text-base sm:leading-none" style={{ fontFamily: GABARITO, fontWeight: 700, color: theme.text.tagline, textShadow: `0 2px 0 ${theme.surface.navyButtonEdge}` }}>
-        Trade the world
-      </span>
+    <div className="flex items-center gap-2.5 sm:gap-3">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/brand/globe-symbol.svg" alt="" width={44} height={44} className="size-9 sm:size-11" />
+      <div className="flex flex-col gap-[3px]">
+        <span className="text-[28px] leading-none tracking-[-0.02em] sm:text-[34px]" style={{ fontFamily: GABARITO, fontWeight: 800, color: theme.text.onDark }}>Globe</span>
+        <span className="text-sm leading-none sm:text-base sm:leading-none" style={{ fontFamily: GABARITO, fontWeight: 700, color: theme.text.tagline, textShadow: `0 2px 0 ${theme.surface.navyButtonEdge}` }}>Trade the world</span>
+      </div>
     </div>
   );
 }
@@ -79,7 +84,7 @@ function WholeWorldButton({ onClick, testId, className }: { onClick: () => void;
   );
 }
 
-export default function HomeScreen({ initial }: { initial: GlobeFile }) {
+export default function HomeScreen({ initial, link, note: firstNote }: { initial: GlobeFile; link: CountryLink | null; note: string | null }) {
   const { data, reconnecting } = useGlobeData(initial);
   const realWallet = useWallet();
   const realOrder = useOrder(realWallet.sign);
@@ -92,7 +97,7 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
   useEffect(() => { if (fills) reload(); }, [fills, reload]);
   const [filter, setFilter] = useState<MarkerCategory | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [focus, setFocus] = useState<Mover | null>(null); // the outcome to show in the panel, after tapping a mover
+  const [focus, setFocus] = useState<Focus | null>(null); // the market to show opened in the panel
   const where = useWhereAmI();
   const here = data.countries.find((c) => c.code === where?.country && c.activeEvents > 0);
   const [flat, setFlat] = useState(false); // no WebGL: a list of countries instead of the planet
@@ -111,6 +116,25 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
   const select = useCallback((code: string | null) => { closePositions(); setFocus(null); setSelected(code); }, [closePositions]);
   const goHome = useCallback(() => select(null), [select]);
   const pick = useCallback((code: string | null) => { setSheet("peek"); select(code); }, [select]);
+  // A country link: the planet comes in as usual, then flies there, unless the visitor has already gone somewhere.
+  const [waiting, setWaiting] = useState(link !== null);
+  const [landed, setLanded] = useState(false);
+  const onLanded = useCallback(() => setLanded(true), []);
+  useEffect(() => {
+    if (!link || !waiting || !(landed || flat)) return;
+    const t = setTimeout(() => {
+      setWaiting(false);
+      if (link.eventId) { setFocus({ eventId: link.eventId, marketId: null }); setSheet("full"); }
+      setSelected(link.code);
+    }, flat ? 0 : LINK_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [link, waiting, landed, flat]);
+  useEffect(() => { if (selected) setWaiting(false); }, [selected]);
+  const [note, setNote] = useState(firstNote);
+  useEffect(() => {
+    const t = setTimeout(() => setNote(null), NOTE_MS);
+    return () => clearTimeout(t);
+  }, []);
   const wholeWorld = () => (selected ? goHome() : setReset((n) => n + 1));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") (positions ? closePositions : goHome)(); };
@@ -128,6 +152,8 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
   // A country that has no events left in newer data closes by itself.
   const open = selected !== null && data.countries.some((c) => c.code === selected);
   useEffect(() => { if (selected && !open) goHome(); }, [selected, open, goHome]);
+  const openCountry = open ? data.countries.find((c) => c.code === selected) : undefined;
+  useAddress(selected, openCountry ? countryTitle(openCountry) : HOME_TITLE, waiting, pick);
 
   // The side panel holds the open country and, over it, "Your positions". What it shows stays while it slides away.
   // It renders after the planet has set off, in pieces, so the flight's first frames aren't held up.
@@ -158,8 +184,8 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
         <FlatWorld data={data} filter={filter} totals={totals} selected={selected} onSelect={(code) => { setSheet("half"); select(code); }} />
       ) : (
         <Planet
-          data={data} filter={filter} selected={selected} onSelect={pick} sheet={sheet} start={here?.code ?? null} ripples={ripples}
-          reset={reset} moment={moment} onZoomed={setZoomed} onDragged={onDragged} onUnsupported={onUnsupported}
+          data={data} filter={filter} selected={selected} onSelect={pick} sheet={sheet} start={link ? null : here?.code ?? null} ripples={ripples}
+          reset={reset} moment={moment} onZoomed={setZoomed} onDragged={onDragged} onUnsupported={onUnsupported} onLanded={onLanded}
         />
       )}
 
@@ -255,7 +281,7 @@ export default function HomeScreen({ initial }: { initial: GlobeFile }) {
 
       {/* Home bottom: the hint, what moved (beside the planet on wide screens), and the category chips. */}
       <div data-hidden={aside} className="overlay pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+20px)] z-[3] flex flex-col items-center gap-3 sm:bottom-8 sm:gap-4">
-        {!flat && <Hint gone={hintGone} />}
+        {(note || !flat) && <Hint gone={hintGone} note={note} />}
         <WhatMoved movers={data.movers} group={filter ?? "all"} onPick={pickMover} />
         {chips()}
       </div>

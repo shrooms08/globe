@@ -33,7 +33,11 @@ async function unpack(res: Response): Promise<ArrayBuffer> {
 export async function loadWorld(size: keyof typeof DETAIL): Promise<World> {
   const res = await fetch(FILES[size]());
   if (!res.ok) throw new Error(`planet data: HTTP ${res.status}`);
-  const data = await unpack(res);
+  return readWorld(await unpack(res));
+}
+
+/** From a baked file's unpacked bytes. The server's share images use it too. */
+export function readWorld(data: ArrayBuffer): World {
   const [V, F, idBytes] = new Uint32Array(data, 0, 3);
   let at = 12;
   const ids = JSON.parse(new TextDecoder().decode(new Uint8Array(data, at, idBytes))) as (string | null)[];

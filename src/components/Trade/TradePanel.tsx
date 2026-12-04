@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { theme } from "@/theme";
 import { CATEGORY_NAME, formatVolume, toMarkerCategory, type GlobeEvent, type GlobeMarket } from "@/lib/globe-data";
-import { BROWSING_ONLY, formatDollars, formatPrice, MAX_ORDER_USD, MIN_ORDER_USD, type OrderPreview, type PreviewRequest, type PreviewResponse, type Side } from "@/lib/trade";
+import { BROWSING_ONLY, explainPrice, formatDollars, formatPrice, MAX_ORDER_USD, MIN_ORDER_USD, type OrderPreview, type PreviewRequest, type PreviewResponse, type Side } from "@/lib/trade";
 import { BackButton, Line, Lines, Scroll, View } from "@/components/Country/Views";
 import type { WalletState } from "@/components/Wallet/useWallet";
 import { CATEGORY_ICON } from "@/components/Home/icons";
@@ -247,7 +247,7 @@ export default function TradePanel({
           </div>
           {price ? (
             <p data-testid="price-explained" className="text-[13px] font-medium" style={{ ...quiet, lineHeight: 1.45, textWrap: "pretty" }}>
-              {formatPrice(price)} means the market sees a {formatPrice(price).replace("¢", "%")} chance{side === "no" && " of NO"}. Each share pays $1 if you are right.
+              {explainPrice(price, side)}
             </p>
           ) : null}
         </div>

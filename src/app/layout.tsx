@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Figtree, Gabarito } from "next/font/google";
 import { theme } from "@/theme";
 import "./globals.css";
@@ -7,14 +7,19 @@ import "./globals.css";
 const gabarito = Gabarito({ subsets: ["latin"], variable: "--font-gabarito", display: "swap" });
 const figtree = Figtree({ subsets: ["latin"], variable: "--font-figtree", display: "swap" });
 
-// Small inline favicon (sea disc with a land patch), built from the theme so colours stay in src/theme.ts.
-const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="${theme.planet.sea.sea}"/><path d="M9 11l6-3 5 4-2 6-6 2-4-4z" fill="${theme.planet.land.meadow}"/></svg>`;
-
+// Titles and link previews are each page's own (server/page-details.ts).
 export const metadata: Metadata = {
-  title: "Globe",
-  description: "Prediction market activity by country",
-  icons: { icon: `data:image/svg+xml,${encodeURIComponent(icon)}` },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "16x16 32x32 48x48" },
+      { url: "/brand/icon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/brand/icon-16.png", sizes: "16x16", type: "image/png" },
+      { url: "/brand/globe-symbol-small.svg", sizes: "any", type: "image/svg+xml" },
+    ],
+    apple: { url: "/brand/app-icon-180.png", sizes: "180x180" },
+  },
 };
+export const viewport: Viewport = { themeColor: theme.background.sky };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
