@@ -1,5 +1,6 @@
 // Hover label, as screen "04a" (State · hotspot hover): country name with category swatch,
-// category and live events, 24h volume. Under a category filter it shows that category's numbers.
+// category and live events, 24h volume. Under a category filter it shows that category's numbers. A marker that others
+// folded into also lists them.
 // Fonts come from next/font CSS variables set in the layout.
 import { theme } from "@/theme";
 import { CATEGORY_NAME, formatVolume } from "@/lib/globe-data";
@@ -7,8 +8,9 @@ import type { MarkerView } from "./markers";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
 const FIGTREE = "var(--font-figtree), sans-serif";
+const ALSO = 5;
 
-export default function HoverLabel({ name, view }: { name: string; view: MarkerView }) {
+export default function HoverLabel({ name, view, also }: { name: string; view: MarkerView; also: string[] }) {
   const quiet = theme.text.inkQuiet;
   return (
     <div
@@ -36,6 +38,12 @@ export default function HoverLabel({ name, view }: { name: string; view: MarkerV
         <span style={{ font: `800 22px/1 ${GABARITO}` }}>{formatVolume(view.volume24hUsd)}</span>
         <span style={{ font: `600 12px ${FIGTREE}`, color: quiet }}>traded in 24h</span>
       </div>
+      {also.length > 0 && (
+        <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1.5px solid ${theme.surface.hairline}`, font: `600 13px/1.4 ${FIGTREE}`, color: quiet }}>
+          Also here: {also.slice(0, ALSO).join(", ")}{also.length > ALSO && ` and ${also.length - ALSO} more`}
+          <div style={{ marginTop: 3, fontWeight: 700, color: theme.text.link }}>{window.matchMedia("(hover: none)").matches ? "Tap again" : "Click"} to look closer</div>
+        </div>
+      )}
       <div
         style={{
           position: "absolute",

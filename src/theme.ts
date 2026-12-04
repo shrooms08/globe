@@ -12,9 +12,12 @@ export const theme = {
   },
   planet: {
     sea: {
-      sea: "#2B87E3", // open water, flat
+      deep: "#2271D4", // open ocean, more than 6 mesh edges from land
+      sea: "#2B87E3", // 2 to 6 edges out
+      mid: "#3AA5EC", // one edge out
       shallows: "#4FC3EE", // faces touching land
-      atmosphere: "#6FB6FF", // rim glow, additive
+      atmosphere: "#6FB6FF", // halo, additive
+      rim: "#9FD4FF", // light added where faces turn away
     },
     land: {
       meadow: "#7CCB4F", // temperate land
@@ -23,15 +26,17 @@ export const theme = {
       rock: "#A9927A", // mountain slopes
       snow: "#FFFFFF", // peaks
       ice: "#EAF3FA", // poles, Greenland
-      selected: "#C3B0FF", // selected land example (politics): category colour 40% to selectedMix
       selectedMix: "#FFFFFF", // selected land = category colour mixed 40% toward this
     },
     light: {
-      key: "#FFF2DC", // DirectionalLight, upper right, in front
-      ambient: "#A9B8FF",
+      sky: "#CFE0FF", // hemisphere light, from above
+      ground: "#3A3F8F", // hemisphere light, from below
+      key: "#FFF0D6", // upper right, in front
+      fill: "#8FB4FF", // lower left
+      back: "#A8D8FF", // behind, upper left
     },
     markerIcon: "#FFF4E0", // all icon objects
-    leaderLine: "#FFF4E0", // thin line from a nudged marker's pad to its true position (max zoom only)
+    markerInk: "#141B4D", // their dark details
   },
   // Marker categories. "other" groups tech, crypto and mentions.
   category: {
