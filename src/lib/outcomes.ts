@@ -12,6 +12,7 @@ export const inPlayPrice = (usd: number) => {
 export const inPlay = (m: GlobeMarket) => inPlayPrice(m.yesPriceUsd);
 /** The only outcome of a plain yes-or-no market: its name adds nothing. */
 export const isPlainYes = (title: string) => /^yes$/i.test(title);
+const LONG_SHOT = 10; // cents
 const cents = (m: GlobeMarket) => Math.round(m.yesPriceUsd * 100);
 const highest = (markets: GlobeMarket[]) => markets.reduce<GlobeMarket | null>((best, m) => (best && best.yesPriceUsd >= m.yesPriceUsd ? best : m), null);
 
@@ -19,17 +20,25 @@ const highest = (markets: GlobeMarket[]) => markets.reduce<GlobeMarket | null>((
 export const inPlayFirst = (markets: GlobeMarket[]) => [...markets.filter(inPlay), ...markets.filter((m) => !inPlay(m))];
 
 /**
- * The outcome that speaks for an event: one above 98 cents as good as settles it, otherwise the highest still in play leads.
+ * The outcome that speaks for an event, and what to say about it. A match's winner, if it has one, comes before its side
+ * markets. "Nearly settled" needs every outcome to be decided, or one above 98 cents with nothing else above 10.
  * label: null when there is only one outcome and it isn't settled.
  */
 export function leader({ markets, openMarkets }: Pick<GlobeEvent, "markets" | "openMarkets">): { market: GlobeMarket; label: string | null } | null {
-  const settled = highest(markets.filter((m) => cents(m) > 98));
-  if (settled) return { market: settled, label: `Nearly settled: ${settled.title}` };
-  const leading = highest(markets.filter(inPlay));
-  const market = leading ?? markets[0];
-  return market ? { market, label: openMarkets < 2 ? null : leading ? `Leading: ${leading.title}` : "Nearly settled" } : null;
+  const top = highest(markets);
+  if (!top) return null;
+  const favourite = highest(markets.filter((m) => m.winner));
+  if (favourite && cents(favourite) > 98) return { market: favourite, label: `Nearly settled: ${favourite.title}` };
+  const open = markets.filter(inPlay);
+  if (!open.length || (cents(top) > 98 && open.every((m) => cents(m) <= LONG_SHOT))) {
+    // All of them all but ruled out: naming one would say the opposite.
+    const name = cents(top) > 98 ? `: ${top.title}` : isPlainYes(top.title) && openMarkets === 1 ? ": No" : "";
+    return { market: top, label: `Nearly settled${name}` };
+  }
+  const market = favourite ?? highest(open)!;
+  return { market, label: openMarkets < 2 ? null : `Leading: ${market.title}` };
 }
-/** The outcomes to keep when only a few are sent: the leader, then those in play. */
+/** The outcomes to keep when only a few are sent: the leader, then those in play. leader() says the same about them. */
 export function leaderFirst(markets: GlobeMarket[]): GlobeMarket[] {
   const first = leader({ markets, openMarkets: markets.length })?.market;
   return first ? [first, ...inPlayFirst(markets).filter((m) => m !== first)] : markets;

@@ -8,6 +8,8 @@ export type GlobeMarket = {
   noPriceUsd: number | null;
   /** Can't be told apart from another outcome of the same event, so it can't be bought here. */
   unclear?: true;
+  /** Wins the match, in a sports or esports match. */
+  winner?: true;
 };
 export type GlobeEvent = {
   eventId: string;

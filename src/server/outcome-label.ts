@@ -15,5 +15,8 @@ export function outcomeLabel(m: any): string {
   return [name, team, what].filter(Boolean).join(" · ");
 }
 
+/** Says who wins. Tournaments have it too, with a whole field of players. */
+export const isWinner = (m: any) => m.sportsMarketType === "moneyline";
+
 /** Nothing in the data says what this one is ("child moneyline"). Others are unclear when two share a whole label. */
 export const isUnclear = (m: any) => m.sportsMarketType === "child_moneyline";

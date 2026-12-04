@@ -9,7 +9,7 @@
 import type { CountryFile, GlobeEvent, GlobeFile, GlobeMarket } from "../lib/globe-data.ts";
 import { leaderFirst } from "../lib/outcomes.ts";
 import { COUNTRY_CENTRES } from "./country-centres.ts";
-import { isUnclear, outcomeLabel } from "./outcome-label.ts";
+import { isUnclear, isWinner, outcomeLabel } from "./outcome-label.ts";
 import { findPlaces, isMultiLegJupiter, jupiterTagInput, tagEvent, tokenize } from "./tagging.ts";
 
 const TOP_EVENTS = 8;
@@ -118,6 +118,7 @@ function closeTimeIso(ev: any): string | null {
 /** All open markets with a YES price, highest YES price first (the leading outcome first). */
 export function openMarkets(ev: any): GlobeMarket[] {
   const open = (ev.markets ?? []).filter((m: any) => m.status === "open" && m.pricing?.buyYesPriceUsd != null);
+  const isMatch = open.filter(isWinner).length <= 3; // two sides, and perhaps a draw
   const uses = new Map<string, number>();
   for (const m of open) if (!isUnclear(m)) uses.set(outcomeLabel(m), (uses.get(outcomeLabel(m)) ?? 0) + 1);
   return open
@@ -126,6 +127,7 @@ export function openMarkets(ev: any): GlobeMarket[] {
       marketId: m.marketId,
       title: outcomeLabel(m),
       ...((isUnclear(m) || uses.get(outcomeLabel(m))! > 1) && { unclear: true as const }),
+      ...(isMatch && isWinner(m) && { winner: true as const }),
       yesPriceUsd: round3(microToUsd(m.pricing.buyYesPriceUsd)),
       noPriceUsd: m.pricing.buyNoPriceUsd == null ? null : round3(microToUsd(m.pricing.buyNoPriceUsd)),
     }));
