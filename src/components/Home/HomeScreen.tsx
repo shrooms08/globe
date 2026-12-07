@@ -57,10 +57,10 @@ function Wordmark() {
   return (
     <div className="flex items-center gap-2.5 sm:gap-3">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/brand/globe-symbol.svg" alt="" width={44} height={44} className="size-9 sm:size-11" />
+      <img src="/brand/globe-symbol.svg" alt="" width={91} height={44} className="h-9 w-auto sm:h-11" />
       <div className="flex flex-col gap-[3px]">
         <span className="text-[28px] leading-none tracking-[-0.02em] sm:text-[34px]" style={{ fontFamily: GABARITO, fontWeight: 800, color: theme.text.onDark }}>Globe</span>
-        <span className="text-sm leading-none sm:text-base sm:leading-none" style={{ fontFamily: GABARITO, fontWeight: 700, color: theme.text.tagline, textShadow: `0 2px 0 ${theme.surface.navyButtonEdge}` }}>Trade the world</span>
+        <span className="text-sm leading-none sm:text-base sm:leading-none" style={{ fontFamily: GABARITO, fontWeight: 700, color: theme.text.tagline, textShadow: `0 2px 0 ${theme.surface.navyButtonEdge}` }}>Trade the Globe</span>
       </div>
     </div>
   );

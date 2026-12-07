@@ -51,7 +51,7 @@ export const theme = {
   text: {
     onDark: "#FFFFFF", // wordmark, chips
     onDarkQuiet: "#AFC0FF", // counts, quiet notes
-    tagline: "#FFF4E0", // "Trade the world", with a hard navy edge below it
+    tagline: "#FFF4E0", // "Trade the Globe", with a hard navy edge below it
     hint: "#DCE4FF", // the hint, and where you are on phones
     upOnDark: "#3BE38A", // price changes on dark cards
     downOnDark: "#FF8A8D",

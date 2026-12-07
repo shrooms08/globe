@@ -23,10 +23,10 @@ function Lockup({ symbol, size }: { symbol: string; size: "big" | "small" }) {
   return (
     <Box style={{ alignItems: "center", gap: big ? 20 : 12 }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={symbol} width={big ? 104 : 52} height={big ? 104 : 52} alt="" />
+      <img src={symbol} width={big ? 149 : 108} height={big ? 72 : 52} alt="" />
       <Box style={{ flexDirection: "column", gap: big ? 8 : 4 }}>
         <Display size={big ? 96 : 40} style={{ lineHeight: 0.95, letterSpacing: "-0.025em" }}>Globe</Display>
-        <Display size={big ? 36 : 17} weight={700} style={{ color: t.tagline, textShadow: edge(big ? 4 : 2) }}>Trade the world</Display>
+        <Display size={big ? 36 : 17} weight={700} style={{ color: t.tagline, textShadow: edge(big ? 4 : 2) }}>Trade the Globe</Display>
       </Box>
     </Box>
   );
@@ -37,7 +37,7 @@ export function HomeCard({ data, symbol }: { data: GlobeFile | null; symbol: str
     <Canvas>
       <Box style={{ position: "absolute", left: 72, top: 0, bottom: 0, flexDirection: "column", justifyContent: "center", gap: 26 }}>
         <Lockup symbol={symbol} size="big" />
-        <Box style={{ width: 405, fontSize: 26, lineHeight: 1.35, color: t.hint }}>Spin the planet, tap a country, trade its live prediction markets.</Box>
+        <Box style={{ width: 300, fontSize: 26, lineHeight: 1.35, color: t.hint }}>Prediction markets, sorted by country.</Box>
         {data && (
           <Box style={{ alignSelf: "flex-start", alignItems: "center", gap: 14, height: 56, padding: "0 24px", borderRadius: 28, background: s.chip, border: `2px solid ${s.chipBorder}`, fontWeight: 700, fontSize: 22 }}>
             <Box style={{ width: 22, height: 22, borderRadius: 11, background: s.liveRing, alignItems: "center", justifyContent: "center" }}><Box style={{ width: 12, height: 12, borderRadius: 6, background: s.live }} /></Box>

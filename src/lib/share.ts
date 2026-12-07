@@ -3,8 +3,8 @@
 import { formatCents, formatCount, withThe, type GlobeCountry } from "./globe-data.ts";
 import { leader } from "./outcomes.ts";
 
-export const HOME_TITLE = "Globe · Trade the world";
-export const HOME_DESCRIPTION = "Spin the planet, tap a country and trade its live prediction markets.";
+export const HOME_TITLE = "Globe · Trade the Globe";
+export const HOME_DESCRIPTION = "Trade the Globe. Prediction markets, sorted by country.";
 export const countryTitle = (c: GlobeCountry) => `${c.name} on Globe · ${formatCount(c.activeEvents)} live market${c.activeEvents === 1 ? "" : "s"}`;
 
 /** The busiest event today and the outcome that speaks for it, as in the panel's first row. label: null when it is the only one. */
