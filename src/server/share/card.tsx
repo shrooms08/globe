@@ -18,16 +18,14 @@ const Canvas = ({ children }: { children: ReactNode }) => (
   <Box style={{ position: "relative", width: WIDTH, height: HEIGHT, fontFamily: "Figtree", fontWeight: 600, color: t.onDark }}>{children}</Box>
 );
 
+/** The mark and "Trade the Globe": stacked on the home card, side by side on a country card. */
 function Lockup({ symbol, size }: { symbol: string; size: "big" | "small" }) {
   const big = size === "big";
   return (
-    <Box style={{ alignItems: "center", gap: big ? 20 : 12 }}>
+    <Box style={{ flexDirection: big ? "column" : "row", alignItems: big ? "flex-start" : "center", gap: big ? 18 : 12 }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={symbol} width={big ? 149 : 108} height={big ? 72 : 52} alt="" />
-      <Box style={{ flexDirection: "column", gap: big ? 8 : 4 }}>
-        <Display size={big ? 96 : 40} style={{ lineHeight: 0.95, letterSpacing: "-0.025em" }}>Globe</Display>
-        <Display size={big ? 36 : 17} weight={700} style={{ color: t.tagline, textShadow: edge(big ? 4 : 2) }}>Trade the Globe</Display>
-      </Box>
+      <img src={symbol} width={big ? 199 : 91} height={big ? 96 : 44} alt="Globe" />
+      <Display size={big ? 50 : 26} style={{ color: t.tagline, letterSpacing: "-0.01em", textShadow: edge(big ? 4 : 2) }}>Trade the Globe</Display>
     </Box>
   );
 }

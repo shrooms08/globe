@@ -52,16 +52,18 @@ const { skyGlow, sky, deepSpace } = theme.background;
 // Screen 02 moves the background glow left with the planet (35% instead of 50%).
 const COUNTRY_GRADIENT = `radial-gradient(120% 95% at 35% 32%, ${skyGlow} 0%, ${sky} 48%, ${deepSpace} 100%)`;
 
-/** The lockup: design "Lockup and tagline". */
+/** The lockup: the mark and "Trade the Globe". As tall as the old two-line wordmark, so nothing below it moves. */
 function Wordmark() {
   return (
-    <div className="flex items-center gap-2.5 sm:gap-3">
+    <div className="flex h-[45px] items-center gap-2 sm:h-[53px] sm:gap-3">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/brand/globe-symbol.svg" alt="" width={91} height={44} className="h-9 w-auto sm:h-11" />
-      <div className="flex flex-col gap-[3px]">
-        <span className="text-[28px] leading-none tracking-[-0.02em] sm:text-[34px]" style={{ fontFamily: GABARITO, fontWeight: 800, color: theme.text.onDark }}>Globe</span>
-        <span className="text-sm leading-none sm:text-base sm:leading-none" style={{ fontFamily: GABARITO, fontWeight: 700, color: theme.text.tagline, textShadow: `0 2px 0 ${theme.surface.navyButtonEdge}` }}>Trade the Globe</span>
-      </div>
+      <img src="/brand/globe-symbol.svg" alt="Globe" width={91} height={44} className="h-7 w-auto sm:h-11" />
+      <span
+        className="whitespace-nowrap text-[18px] leading-none tracking-[-0.01em] sm:text-[30px]"
+        style={{ fontFamily: GABARITO, fontWeight: 800, color: theme.text.tagline, textShadow: `0 2px 0 ${theme.surface.navyButtonEdge}` }}
+      >
+        Trade the Globe
+      </span>
     </div>
   );
 }
