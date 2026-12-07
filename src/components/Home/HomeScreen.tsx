@@ -55,11 +55,11 @@ const COUNTRY_GRADIENT = `radial-gradient(120% 95% at 35% 32%, ${skyGlow} 0%, ${
 /** The lockup: the mark and "Trade the Globe". As tall as the old two-line wordmark, so nothing below it moves. */
 function Wordmark() {
   return (
-    <div className="flex h-[45px] items-center gap-2 sm:h-[53px] sm:gap-3">
+    <div className="flex h-[45px] items-center gap-1.5 min-[390px]:gap-2 sm:h-[53px] sm:gap-3">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/brand/globe-symbol.svg" alt="Globe" width={91} height={44} className="h-7 w-auto sm:h-11" />
       <span
-        className="whitespace-nowrap text-[18px] leading-none tracking-[-0.01em] sm:text-[30px]"
+        className="whitespace-nowrap text-[18px] leading-none tracking-[-0.01em] min-[390px]:text-[20px] sm:text-[30px]"
         style={{ fontFamily: GABARITO, fontWeight: 800, color: theme.text.tagline, textShadow: `0 2px 0 ${theme.surface.navyButtonEdge}` }}
       >
         Trade the Globe
