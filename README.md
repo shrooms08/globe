@@ -24,7 +24,7 @@ Prediction markets are one endless feed, ranked by volume. US politics and crypt
 - **Filter by topic.** Politics, sports, economics, weather, culture and esports.
 - **Shareable country links.** Every country has its own link and share card.
 
-More than 1,600 live events in more than 90 countries.
+About 1,600 live events in nearly 90 countries.
 
 ## Why it matters
 
