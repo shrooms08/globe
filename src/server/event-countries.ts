@@ -10,7 +10,8 @@ import { readUpstream, UPSTREAM } from "./upstream.ts";
 
 const KEEP_MS = 120 * 86_400_000;
 const MOST_COUNTRIES = 2; // as in the globe data: an event's own country and at most one more
-const ID = /^[\w.-]{1,100}$/;
+const ID = /^[A-Za-z0-9_.-]{1,80}$/;
+const ASK_AT_ONCE = 50; // what the deployed site's /api/event-countries accepts
 
 type Entry = { title: string; countries: string[]; lastSeen: string };
 type Saved = { version: 1; events: Record<string, Entry> };
@@ -112,9 +113,10 @@ export async function countriesOf(events: { eventId: string | null; title: strin
   if (UPSTREAM) {
     for (const id of ids) if (!out.has(id) && asked.get(id)?.length) out.set(id, asked.get(id)!);
     const ask = ids.filter((id) => !out.has(id) && !asked.has(id));
-    if (ask.length) {
-      const answer = await readUpstream<{ countries: Record<string, string[]> }>(`/api/event-countries?ids=${ask.map(encodeURIComponent).join(",")}`).catch(() => null);
-      for (const id of ask) {
+    for (let i = 0; i < ask.length; i += ASK_AT_ONCE) {
+      const batch = ask.slice(i, i + ASK_AT_ONCE);
+      const answer = await readUpstream<{ countries: Record<string, string[]> }>(`/api/event-countries?ids=${batch.join(",")}`).catch(() => null);
+      for (const id of batch) {
         const found = answer?.countries?.[id];
         if (Array.isArray(found) && found.length) out.set(id, found);
         if (answer) asked.set(id, found ?? []); // a site that answered: don't ask about this one again

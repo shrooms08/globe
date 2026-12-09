@@ -1,5 +1,5 @@
-// GET /api/positions/demo: six made-up positions, for building the page without a wallet. Development only: 404 in
-// production. They go through the same shaping as real ones; only their countries are given here.
+// GET /api/positions/demo: six made-up positions, for building the page without a wallet. ?state=empty: none, ?state=fail:
+// an error. Development only: 404 in production. They go through the same shaping as real ones; only their countries are given here.
 import { NO_STORE } from "@/server/order-request";
 import { shapePositions } from "@/server/positions";
 
@@ -24,7 +24,9 @@ const DEMO = [
 ];
 const COUNTRIES = new Map([["DEMO-E1", ["FR"]], ["DEMO-E2", ["FR"]], ["DEMO-E3", ["IL"]], ["DEMO-E4", ["US"]], ["DEMO-E5", ["BR"]], ["DEMO-E6", []]]);
 
-export async function GET() {
+export async function GET(request: Request) {
   if (process.env.NODE_ENV === "production") return Response.json({ error: "Not found" }, { status: 404 });
-  return Response.json(await shapePositions(DEMO, false, COUNTRIES), { headers: NO_STORE });
+  const state = new URL(request.url).searchParams.get("state");
+  if (state === "fail") return Response.json({ error: "Positions unavailable" }, { status: 503, headers: NO_STORE });
+  return Response.json(await shapePositions(state === "empty" ? [] : DEMO, false, COUNTRIES), { headers: NO_STORE });
 }

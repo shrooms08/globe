@@ -84,7 +84,7 @@ export default function OrderResult({ state, news, country, wallet, onDone, onRe
         ) : (
           <>
             <button type="button" data-testid="order-done" onClick={onDone} className={`press h-14 text-[17px] font-extrabold ${button}`} style={navy}>Done</button>
-            {wallet.address && <button type="button" data-testid="view-position" onClick={() => wallet.showPositions({ marketId: order.marketId, side: order.side })} className={`squish h-12 text-[15px] font-bold ${button}`} style={{ background: s.softButton }}>See your positions</button>}
+            {wallet.address && <button type="button" data-testid="view-position" onClick={() => wallet.showPositions({ marketId: order.marketId, side: order.side })} className={`squish h-12 text-[15px] font-bold ${button}`} style={{ background: s.softButton }}>See your world</button>}
           </>
         )}
       </div>

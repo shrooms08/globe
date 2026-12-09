@@ -30,7 +30,7 @@ const rule = { borderTop: `1.5px solid ${s.hairline}` };
 const Text = ({ children }: { children: ReactNode }) => <span className="flex-1">{children}</span>;
 
 export default function WalletMenu({ wallet, address, fills, onClose }: { wallet: WalletState; address: string; fills: number; onClose: () => void }) {
-  const list = usePositions(address, fills);
+  const { reply } = usePositions(`/api/positions/${address}`, fills);
   const [copied, setCopied] = useState(false);
   const copy = () => void navigator.clipboard?.writeText(address).then(() => setCopied(true), () => {});
   const { balances } = wallet;
@@ -52,8 +52,8 @@ export default function WalletMenu({ wallet, address, fills, onClose }: { wallet
       </div>
       <div className="flex flex-col overflow-hidden rounded-2xl" style={{ background: s.card, border: `2px solid ${s.hairline}`, ["--hover" as string]: s.cardHover }}>
         <button type="button" data-testid="open-positions" onClick={() => { onClose(); wallet.showPositions(null); }} className={ROW}>
-          <Icon d={LIST} /><Text>Your positions</Text>
-          {Array.isArray(list) && <span data-testid="positions-count" className="rounded-full px-2 tabular-nums" style={{ background: s.navyButton, color: theme.text.onDark, font: `800 12px/24px ${GABARITO}` }}>{list.length}</span>}
+          <Icon d={LIST} /><Text>Your world</Text>
+          {reply && <span data-testid="positions-count" className="rounded-full px-2 tabular-nums" style={{ background: s.navyButton, color: theme.text.onDark, font: `800 12px/24px ${GABARITO}` }}>{reply.totals.count}</span>}
           <Icon d={NEXT} colour={theme.text.inkQuiet} size={18} />
         </button>
         <a data-testid="explorer" href={`https://solscan.io/account/${address}`} target="_blank" rel="noreferrer" className={ROW} style={rule}><Icon d={OUT} /><Text>View on explorer</Text></a>

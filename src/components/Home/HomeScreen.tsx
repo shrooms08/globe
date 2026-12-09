@@ -13,7 +13,9 @@ import { theme, type MarkerCategory } from "@/theme";
 import { toMarkerCategory, totalsFor, type GlobeFile, type Mover } from "@/lib/globe-data";
 import { countryTitle, HOME_TITLE } from "@/lib/share";
 import WalletButton from "@/components/Wallet/WalletButton";
+import { usePositions } from "@/components/Wallet/usePositions";
 import { useWallet, type WalletState } from "@/components/Wallet/useWallet";
+import type { WorldPosition } from "@/lib/positions";
 import { useFillMoment } from "@/components/Trade/useFillMoment";
 import { orderName, STEP_TEXT, useOrder, type OrderControl } from "@/components/Trade/useOrder";
 import Counter from "./Counter";
@@ -37,6 +39,13 @@ const PositionsPanel = dynamic(() => import("@/components/Wallet/PositionsPanel"
 export type Demo = { order: Pick<OrderControl, "state" | "running" | "clear" | "cancel" | "confirm">; wallet: Partial<WalletState>; trade: Trade };
 export type DemoProps = { data: GlobeFile; onDemo: (d: Demo | null) => void; onOpen: (code: string) => void };
 const DemoOrder: ComponentType<DemoProps> | null = process.env.NODE_ENV === "production" ? null : dynamic(() => import("@/components/Trade/DemoOrder"), { ssr: false });
+/** Your world on made-up positions, with no wallet: /?demo=world. Development only. */
+const DemoWorld: ComponentType<{ onWorld: (source: string | null, open: boolean) => void }> | null =
+  process.env.NODE_ENV === "production" ? null : dynamic(() => import("@/components/Wallet/DemoWorld"), { ssr: false });
+
+/** A country's name: from the map data, or the browser's own list for one with no live markets. */
+const regionNames = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "region" }) : null;
+const regionName = (code: string) => { try { return regionNames?.of(code) ?? code; } catch { return code; } };
 
 /** From /country/FR?event=...: what to open once the planet has come in. */
 export type CountryLink = { code: string; eventId: string | null };
@@ -95,7 +104,7 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
   const order = useMemo(() => (demo ? { ...realOrder, ...demo.order } : realOrder), [realOrder, demo]);
   const moment = useFillMoment(order);
   const { fills } = order;
-  const { reload, positions, closePositions } = realWallet;
+  const { reload, positions, showPositions, closePositions } = realWallet;
   useEffect(() => { if (fills) reload(); }, [fills, reload]);
   const [filter, setFilter] = useState<MarkerCategory | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -116,6 +125,27 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
   }, []);
 
   const select = useCallback((code: string | null) => { closePositions(); setFocus(null); setSelected(code); }, [closePositions]);
+  // Your world: the wallet's positions, or made-up ones in the development preview.
+  const [demoWorld, setDemoWorld] = useState<{ source: string | null } | null>(null);
+  const onDemoWorld = useCallback((source: string | null, openIt: boolean) => { setDemoWorld({ source }); if (openIt) showPositions(null); }, [showPositions]);
+  const worldSource = demoWorld ? demoWorld.source : realWallet.address ? `/api/positions/${realWallet.address}` : null;
+  const world = usePositions(worldSource, order.fills);
+  const worldCount = world.reply?.totals.count ?? 0;
+  const nameOf = useCallback((code: string) => data.countries.find((c) => c.code === code)?.name ?? regionName(code), [data]);
+  /** A tapped position: fly to its country, and open its market if it is still live. False when it isn't. */
+  const openPosition = useCallback(async (p: WorldPosition, code: string | null) => {
+    const c = code ? data.countries.find((x) => x.code === code && x.activeEvents > 0) : undefined;
+    if (!c) return false;
+    const live = p.status === "open" && !!p.eventId && (c.topEvents.some((e) => e.eventId === p.eventId) ||
+      (await fetch(`/api/countries/${c.code}`).then((r) => (r.ok ? r.json() : null), () => null).then((f) => !!f?.events?.some((e: { eventId: string }) => e.eventId === p.eventId))));
+    if (live) {
+      closePositions();
+      setSheet("full");
+      setFocus({ eventId: p.eventId!, marketId: p.marketId });
+    } else setFocus(null); // the planet still flies there; Your world stays open
+    setSelected(c.code);
+    return live;
+  }, [data, closePositions]);
   const goHome = useCallback(() => select(null), [select]);
   const pick = useCallback((code: string | null) => { setSheet("peek"); select(code); }, [select]);
   // A country link: the planet comes in as usual, then flies there, unless the visitor has already gone somewhere.
@@ -198,8 +228,21 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
           <Wordmark />
         </div>
         {back && <WholeWorldButton onClick={wholeWorld} testId="whole-world-mobile" className="flex sm:hidden" />}
-        <div className={`overlay self-center ${aside ? "sm:invisible sm:opacity-0" : ""} ${aside && sheet === "full" ? "max-sm:invisible max-sm:opacity-0" : ""}`}>
+        <div className={`overlay relative self-center ${aside ? "sm:invisible sm:opacity-0" : ""} ${aside && sheet === "full" ? "max-sm:invisible max-sm:opacity-0" : ""}`}>
           <Counter totals={totals} filter={filter} />
+          {/* Wide screens only: on phones the header has no room, and Your world is in the wallet menu. */}
+          {worldCount > 0 && (
+            <button
+              type="button"
+              data-testid="world-pill"
+              onClick={() => showPositions(null)}
+              className="press enter pointer-events-auto absolute left-1/2 top-full mt-2.5 hidden h-9 -translate-x-1/2 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm sm:flex"
+              style={{ ["--edge" as string]: theme.surface.navyButtonEdge, ["--wait" as string]: "300ms", background: theme.surface.chip, border: `1.5px solid ${theme.surface.chipBorder}`, color: theme.text.onDark, fontFamily: FIGTREE, fontWeight: 600 }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7z M12 6.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z" fill={theme.category.economics} fillRule="evenodd" /></svg>
+              Your world · {worldCount}
+            </button>
+          )}
         </div>
         <div aria-hidden="true" className="hidden sm:block" />
       </div>
@@ -264,7 +307,7 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
       )}
       {(country || list) && (
         <SidePanel
-          testId={list ? "positions-panel" : "country-panel"} label={list ? "Your positions" : `${data.countries.find((c) => c.code === country)?.name} markets`}
+          testId={list ? "positions-panel" : "country-panel"} label={list ? "Your world" : `${data.countries.find((c) => c.code === country)?.name} markets`}
           leaving={!aside} stop={sheet} onStop={setSheet} onClose={positions ? closePositions : goHome}
         >
           {country && (
@@ -275,10 +318,11 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
               />
             </div>
           )}
-          {list && realWallet.address && <PositionsPanel address={realWallet.address} fills={order.fills} on={list.on} onClose={closePositions} />}
+          {list && <PositionsPanel source={worldSource} fills={order.fills} on={list.on} nameOf={nameOf} onOpen={openPosition} onConnect={realWallet.openPicker} onClose={closePositions} />}
         </SidePanel>
       )}
       <WarmText />
+      {DemoWorld && <DemoWorld onWorld={onDemoWorld} />}
       {DemoOrder && <DemoOrder data={data} onDemo={setDemo} onOpen={(code) => { setSheet("full"); select(code); }} />}
 
       {/* Home bottom: the hint, what moved (beside the planet on wide screens), and the category chips. */}

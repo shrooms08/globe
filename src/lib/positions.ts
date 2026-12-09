@@ -22,4 +22,6 @@ export type PositionsReply = {
   totals: { count: number; totalValueUsd: number; totalPnlUsd: number; countryCount: number };
   /** Jupiter has more than the first 100. */
   truncated: boolean;
+  /** When the server read them from Jupiter (it keeps them for a minute). */
+  readAt: string;
 };

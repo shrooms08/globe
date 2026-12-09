@@ -79,6 +79,7 @@ export async function shapePositions(raw: any[], hasMore: boolean, countries: Ma
       countryCount: new Set(positions.flatMap((p) => p.countries)).size,
     },
     truncated: hasMore,
+    readAt: new Date().toISOString(),
   };
 }
 
