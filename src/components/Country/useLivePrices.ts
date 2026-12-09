@@ -9,11 +9,11 @@ import type { LiveEvent, LivePrices } from "@/lib/globe-data";
 const POLL_MS = 15_000;
 const PENDING_MS = 2_000;
 
-export function useLivePrices(code: string, filter: MarkerCategory | null, eventId: string | null, expanded: string | null) {
+export function useLivePrices(code: string, filter: MarkerCategory | null, eventId: string | null, expanded: string | null, league: string | null = null) {
   const [prices, setPrices] = useState<ReadonlyMap<string, LiveEvent>>(new Map());
   useEffect(() => {
     let live = true;
-    const query = new URLSearchParams(eventId ? { event: eventId } : { ...(filter && { category: filter }), ...(expanded && { open: expanded }) });
+    const query = new URLSearchParams(eventId ? { event: eventId } : { ...(filter && { category: filter }), ...(league && { league }), ...(expanded && { open: expanded }) });
     let timer: ReturnType<typeof setTimeout>;
     const read = async () => {
       let wait = POLL_MS;
@@ -31,6 +31,6 @@ export function useLivePrices(code: string, filter: MarkerCategory | null, event
     };
     void read();
     return () => { live = false; clearTimeout(timer); };
-  }, [code, filter, eventId, expanded]);
+  }, [code, filter, eventId, expanded, league]);
   return prices;
 }

@@ -15,7 +15,7 @@ function Sep() {
 /** Your world open: the wallet's summary in place of the live counts. */
 export type WorldLine = { count: number; valueUsd: number; pnlUsd: number };
 
-export default function Counter({ totals, filter, world }: { totals: Totals; filter: MarkerCategory | null; world?: WorldLine | null }) {
+export default function Counter({ totals, filter, league, world }: { totals: Totals; filter: MarkerCategory | null; /** A league's name, in place of the category's. */ league?: string | null; world?: WorldLine | null }) {
   const s = theme.surface;
   const roll = (text: string) => <Roll text={text} color={theme.text.onDark} />;
   const even = world ? Math.abs(world.pnlUsd) < 0.005 : true;
@@ -45,14 +45,14 @@ export default function Counter({ totals, filter, world }: { totals: Totals; fil
         </>
       ) : (<>
       <span>
-        {roll(formatCount(totals.events))} {filter ? CATEGORY_NAME[filter].toLowerCase() : "live"}<span className="hidden sm:inline"> events</span>
+        {roll(formatCount(totals.events))} {league ?? (filter ? CATEGORY_NAME[filter].toLowerCase() : "live")}<span className="hidden sm:inline"> events</span>
       </span>
       <Sep />
       <span>
         {roll(formatCompactUsd(totals.volume24hUsd))} <span className="hidden sm:inline">traded </span>in 24h
       </span>
       <Sep />
-      <span>{roll(formatCount(totals.countries))} countries</span>
+      <span>{roll(formatCount(totals.countries))} {totals.countries === 1 ? "country" : "countries"}</span>
       </>)}
     </div>
   );

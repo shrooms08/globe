@@ -13,6 +13,8 @@ export type GlobeMarket = {
 };
 export type GlobeEvent = {
   eventId: string;
+  /** Sports and esports: Jupiter's league code (subcategory), such as "nba" or "epl". See src/lib/leagues.ts. */
+  league?: string;
   title: string;
   category: string;
   volume24hUsd: number;
@@ -34,6 +36,8 @@ export type GlobeCountry = {
   activeEvents: number;
   volume24hUsd: number;
   byCategory: Record<string, { events: number; volume24hUsd: number }>;
+  /** Sports events by league code. Missing in data made before leagues were kept. */
+  byLeague?: Record<string, { events: number; volume24hUsd: number }>;
   topEvents: GlobeEvent[];
 };
 /** One outcome whose YES price moved. Prices in dollars; points are cents. */
@@ -64,6 +68,8 @@ export type GlobeFile = {
     volume24hUsd: number;
     /** Data categories, each event counted once. */
     byCategory: Record<string, { events: number; volume24hUsd: number }>;
+    /** Sports leagues, each event counted once. */
+    byLeague?: Record<string, { events: number; volume24hUsd: number }>;
   };
   categories: string[];
   countries: GlobeCountry[];
@@ -155,10 +161,12 @@ export function countryCategories(c: GlobeCountry): Partial<Record<MarkerCategor
 
 export type CountryStats = { events: number; volume24hUsd: number; rank: number | null; mostly: MarkerCategory };
 
-/** Panel header numbers for a country under a filter. Rank is by 24h volume among countries with events. */
-export function countryStats(data: GlobeFile, code: string, filter: MarkerCategory | null): CountryStats {
+/** Panel header numbers for a country under a filter (and perhaps a league). Rank is by 24h volume among countries with events. */
+export function countryStats(data: GlobeFile, code: string, filter: MarkerCategory | null, league: string | null = null): CountryStats {
   const c = data.countries.find((x) => x.code === code)!;
-  const pick = (x: GlobeCountry) => (filter ? countryCategories(x)[filter] ?? { events: 0, volume24hUsd: 0 } : { events: x.activeEvents, volume24hUsd: x.volume24hUsd });
+  const none = { events: 0, volume24hUsd: 0 };
+  const pick = (x: GlobeCountry) =>
+    league ? x.byLeague?.[league] ?? none : filter ? countryCategories(x)[filter] ?? none : { events: x.activeEvents, volume24hUsd: x.volume24hUsd };
   const mine = pick(c);
   let rank: number | null = null;
   if (mine.events > 0) {

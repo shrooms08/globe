@@ -51,14 +51,14 @@ function load(eventId: string, entry: Entry) {
 }
 
 /**
- * Prices for the country's top 8 events by 24h volume, or its top 8 in one category, or (while someone is trading)
+ * Prices for the country's top 8 events by 24h volume, or its top 8 in one category (and perhaps one league), or (while someone is trading)
  * one event with all of its outcomes. `open` is the event whose row is expanded: it is added if it isn't in the top 8,
  * and comes with all of its outcomes, from the last refresh until its live prices arrive. Null: unknown country.
  */
-export async function livePrices(code: string, category: MarkerCategory | null, only: string | null = null, open: string | null = null): Promise<LivePrices | null> {
+export async function livePrices(code: string, category: MarkerCategory | null, only: string | null = null, open: string | null = null, league: string | null = null): Promise<LivePrices | null> {
   if (UPSTREAM) {
     void getCountry(code); // the order checks look markets up in it
-    const query = new URLSearchParams({ ...(category && { category }), ...(only && { event: only }), ...(open && { open }) });
+    const query = new URLSearchParams({ ...(category && { category }), ...(league && { league }), ...(only && { event: only }), ...(open && { open }) });
     return upstreamPrices(`/api/live/${code}?${query}`).catch(() => ({ code, category, pending: 0, events: [] }));
   }
   const country = (await getData()).countries[code];
@@ -68,7 +68,7 @@ export async function livePrices(code: string, category: MarkerCategory | null, 
 
   const top = only
     ? country.events.filter((e) => e.eventId === only)
-    : country.events.filter((e) => !category || toMarkerCategory(e.category) === category).slice(0, TOP);
+    : country.events.filter((e) => (!category || toMarkerCategory(e.category) === category) && (!league || e.league === league)).slice(0, TOP);
   const expanded = only ? undefined : country.events.find((e) => e.eventId === open);
   if (expanded && !top.includes(expanded)) top.push(expanded);
   const events: LiveEvent[] = [];

@@ -10,6 +10,7 @@ import { inPlay, inPlayFirst, leader, naturalOrder } from "@/lib/outcomes";
 import type { Side } from "@/lib/trade";
 import { CATEGORY_ICON } from "@/components/Home/icons";
 import { HoldTag, useHeld } from "@/components/Wallet/Holdings";
+import { leagueName } from "@/lib/leagues";
 import Roll from "@/components/Home/Roll";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
@@ -145,11 +146,13 @@ function Outcomes({ event, spotlight, onBuy }: { event: GlobeEvent; spotlight: s
   );
 }
 
-export default memo(function MarketRow({ event, place, expanded, spotlight, onToggle, onBuy }: {
+export default memo(function MarketRow({ event, place, expanded, spotlight, onToggle, onBuy, showLeague = true }: {
   event: GlobeEvent;
   /** In the list, for coming in one after the other. */
   place: number;
   expanded: boolean; spotlight: string | null; onToggle: (event: GlobeEvent) => void; onBuy: (event: GlobeEvent, market: GlobeMarket, side: Side) => void;
+  /** False when the list is already narrowed to one league: the label would say nothing new. */
+  showLeague?: boolean;
 }) {
   const cat = toMarkerCategory(event.category);
   const lead = leader(event);
@@ -184,7 +187,9 @@ export default memo(function MarketRow({ event, place, expanded, spotlight, onTo
               {lead.label}
             </span>
           )}
-          <span style={{ font: `500 13px ${FIGTREE}`, color: theme.text.inkQuiet, fontVariantNumeric: "tabular-nums" }}>
+          {/* The league, when it has a name, leads this line; the line never wraps, so the row keeps its height. */}
+          <span className="truncate" style={{ font: `500 13px ${FIGTREE}`, color: theme.text.inkQuiet, fontVariantNumeric: "tabular-nums" }}>
+            {showLeague && leagueName(event.league) && <span data-testid="row-league" style={{ fontWeight: 700 }}>{leagueName(event.league)} · </span>}
             {formatVolume(event.volume24hUsd)} · 24h{several ? ` · ${event.openMarkets} outcomes` : ""}
           </span>
         </div>

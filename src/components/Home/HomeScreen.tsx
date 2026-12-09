@@ -27,6 +27,8 @@ import { useAddress } from "./useAddress";
 import { useGlobeData } from "./useGlobeData";
 import { useLinger } from "./useLinger";
 import { useMineTotals } from "./useMineTotals";
+import LeagueChips from "./LeagueChips";
+import { countriesIn, knownLeague, leagueName, leaguesIn } from "@/lib/leagues";
 import { useRipples } from "./useRipples";
 import { useWhereAmI } from "./useWhereAmI";
 import { useWide } from "./useWide";
@@ -112,8 +114,13 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
   useEffect(() => { if (fills) reload(); }, [fills, reload]);
   const [filter, setFilterOnly] = useState<MarkerCategory | null>(null);
   const [mine, setMine] = useState(false); // only the countries where the wallet holds positions
-  const setFilter = useCallback((f: MarkerCategory | null) => { setMine(false); setFilterOnly(f); }, []);
-  const toggleMine = useCallback(() => { setFilterOnly(null); setMine((m) => !m); }, []);
+  const [league, setLeagueOnly] = useState<string | null>(null); // a sports league, under the Sports chip
+  const setFilter = useCallback((f: MarkerCategory | null) => { setMine(false); setLeagueOnly(null); setFilterOnly(f); }, []);
+  const toggleMine = useCallback(() => { setFilterOnly(null); setLeagueOnly(null); setMine((m) => !m); }, []);
+  /** A league, or null for all of Sports. A league always comes with the Sports category. */
+  const chooseLeague = useCallback((l: string | null) => { setMine(false); setFilterOnly("sports"); setLeagueOnly(l); }, []);
+  /** The country panel's pills: "All" only drops the league, whatever category is showing. */
+  const panelLeague = useCallback((l: string | null) => (l ? chooseLeague(l) : setLeagueOnly(null)), [chooseLeague]);
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<Focus | null>(null); // the market to show opened in the panel
   const where = useWhereAmI();
@@ -230,14 +237,27 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
     for (const [cat, v] of Object.entries(data.totals.byCategory)) c[toMarkerCategory(cat)] += v.events;
     return c;
   }, [data]);
+  // A league the data no longer has is dropped.
+  const leagueOn = filter === "sports" && league && (data.totals.byLeague?.[league]?.events ?? 0) > 0 ? league : null;
+  const leagues = useMemo(() => leaguesIn(data.totals.byLeague), [data]);
+  const leagueCodes = useMemo(() => (leagueOn ? countriesIn(data, leagueOn) : null), [data, leagueOn]);
   const mineTotals = useMineTotals(data, mineOn ? mineCodes : null);
-  const allTotals = useMemo(() => totalsFor(data, filter), [data, filter]);
+  const allTotals = useMemo(() => {
+    const l = leagueOn && data.totals.byLeague?.[leagueOn];
+    return l && leagueCodes ? { events: l.events, volume24hUsd: l.volume24hUsd, countries: leagueCodes.length } : totalsFor(data, filter);
+  }, [data, filter, leagueOn, leagueCodes]);
   const totals = mineTotals ?? allTotals;
+  // ?league=nba on the home or a country address; an unknown value is ignored.
+  useEffect(() => {
+    const l = knownLeague(data, new URLSearchParams(window.location.search).get("league"));
+    if (l) chooseLeague(l);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, from the address the page opened on
   // A country that has no events left in newer data closes by itself.
   const open = selected !== null && data.countries.some((c) => c.code === selected);
   useEffect(() => { if (selected && !open) goHome(); }, [selected, open, goHome]);
   const openCountry = open ? data.countries.find((c) => c.code === selected) : undefined;
-  useAddress(selected, openCountry ? countryTitle(openCountry) : HOME_TITLE, waiting, pick);
+  const onAddressLeague = useCallback((l: string | null) => { const k = knownLeague(data, l); if (k) chooseLeague(k); else if (leagueOn) chooseLeague(null); }, [data, chooseLeague, leagueOn]);
+  useAddress(selected, openCountry ? countryTitle(openCountry) : HOME_TITLE, waiting, pick, leagueOn, onAddressLeague);
 
   // The side panel holds the open country and, over it, "Your positions". What it shows stays while it slides away.
   // It renders after the planet has set off, in pieces, so the flight's first frames aren't held up.
@@ -256,9 +276,11 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
   const quiet = positions !== null; // Your world is open: the planet steps back for the pins
   const worldLine = useMemo(() => (quiet && world.reply?.totals.count ? { count: world.reply.totals.count, valueUsd: world.reply.totals.totalValueUsd, pnlUsd: world.reply.totals.totalPnlUsd } : null), [quiet, world.reply]);
   const hereShown = !!here && !reconnecting && !order.state;
-  const chips = (className?: string) => (
-    <Chips allCount={data.totals.activeEvents} counts={counts} filter={filter} onFilter={setFilter} mine={mineChip} onMine={toggleMine} className={className} />
+  const leagueRow = filter === "sports" && !mineOn && leagues.length > 0;
+  const chips = (className?: string, small = false) => (
+    <Chips allCount={data.totals.activeEvents} counts={counts} filter={filter} onFilter={setFilter} mine={mineChip} onMine={toggleMine} narrowed={!!leagueOn} small={small} className={className} />
   );
+  const only = mineOn ? mineCodes : leagueCodes;
 
   return (
     <>
@@ -270,11 +292,11 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
       />
 
       {flat ? (
-        <FlatWorld data={mineOn ? { ...data, countries: data.countries.filter((c) => mineCodes.includes(c.code)) } : data} filter={filter} totals={totals} selected={selected} onSelect={(code) => { setSheet("half"); select(code); }} />
+        <FlatWorld data={only ? { ...data, countries: data.countries.filter((c) => only.includes(c.code)) } : data} filter={filter} totals={totals} selected={selected} onSelect={(code) => { setSheet("half"); select(code); }} />
       ) : (
         <Planet
           data={data} filter={filter} selected={selected} onSelect={pick} sheet={sheet} start={link ? null : here?.code ?? null} ripples={ripples}
-          reset={reset} moment={moment} only={mineOn ? mineCodes : null} quiet={quiet} pins={pins} onPin={onPin} onZoomed={setZoomed} onDragged={onDragged} onUnsupported={onUnsupported} onLanded={onLanded}
+          reset={reset} moment={moment} only={only} quiet={quiet} pins={pins} onPin={onPin} onZoomed={setZoomed} onDragged={onDragged} onUnsupported={onUnsupported} onLanded={onLanded}
         />
       )}
 
@@ -288,7 +310,7 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
         {/* While only Your world is open, the counter stays and shows the wallet. On wide screens it moves to the left
             column then (where the Your world pill was), since the wallet button has moved into the middle. */}
         <div className={`overlay relative self-center ${open ? "sm:invisible sm:opacity-0" : worldLine ? "sm:absolute sm:left-0 sm:top-[67px]" : ""} ${aside && sheet === "full" ? "max-sm:invisible max-sm:opacity-0" : ""}`}>
-          <Counter totals={totals} filter={mineOn ? null : filter} world={worldLine} />
+          <Counter totals={totals} filter={mineOn ? null : filter} league={leagueOn ? leagueName(leagueOn) : null} world={worldLine} />
         </div>
         <div aria-hidden="true" className="hidden sm:block" />
       </div>
@@ -377,7 +399,7 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
             <div className={list ? "hidden" : "contents"}>
               <HoldingsProvider reply={world.reply} openAt={openAt}>
               <CountryPanel
-                key={country} data={data} code={country} filter={filter} onFilter={setFilter} wallet={wallet} order={order} canTrade={where?.tradingAllowed !== false}
+                key={country} data={data} code={country} filter={filter} onFilter={setFilter} league={leagueOn} onLeague={panelLeague} wallet={wallet} order={order} canTrade={where?.tradingAllowed !== false}
                 focus={focus} raised={sheet !== "peek"} startTrade={demo?.trade ?? null} onSheet={setSheet} onClose={goHome} onSelect={select}
               />
               </HoldingsProvider>
@@ -390,11 +412,14 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
       {DemoWorld && <DemoWorld onWorld={onDemoWorld} />}
       {DemoOrder && <DemoOrder data={data} onDemo={setDemo} onOpen={(code) => { setSheet("full"); select(code); }} />}
 
-      {/* Home bottom: the hint, what moved (beside the planet on wide screens), and the category chips. */}
-      <div data-hidden={aside} className="overlay pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+20px)] z-[3] flex flex-col items-center gap-3 sm:bottom-8 sm:gap-4">
-        {(note || !flat) && <Hint gone={hintGone} note={note} />}
+      {/* Home bottom: the hint, what moved (beside the planet on wide screens), the category chips, and under Sports
+          the league chips. On wide screens the league row takes the hint's room: the whole stack moves down a little
+          and the hint steps aside, so nothing reaches the planet's lower edge. */}
+      <div data-hidden={aside} className={`overlay pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+20px)] z-[3] flex flex-col items-center gap-3 sm:gap-4 ${leagueRow ? "sm:bottom-2.5" : "sm:bottom-8"}`}>
+        {(note || !flat) && <div className={leagueRow ? "contents sm:hidden" : "contents"}><Hint gone={hintGone} note={note} /></div>}
         <WhatMoved movers={data.movers} group={filter ?? "all"} onPick={pickMover} />
-        {chips()}
+        {chips(undefined, leagueRow)}
+        {leagueRow && <LeagueChips leagues={leagues} league={leagueOn} onLeague={chooseLeague} className="w-full px-5 sm:-mt-3 sm:w-auto sm:max-w-[calc(100vw-72px)] sm:px-0" />}
       </div>
     </>
   );

@@ -3,7 +3,8 @@
 // A country in the side panel (screen "02 Country open"), and the trade opened from it.
 // Header (code badge, name, "N live events · mostly <category>", 24h volume, rank), top markets by 24h volume
 // (up to 8, rows expand to outcomes), "See all N events" (loads /api/countries/<CODE>), prices time, Nearby.
-// Follows the category filter: list, counts and header numbers are for the chosen category.
+// Follows the category filter: list, counts and header numbers are for the chosen category. With sports events in two or
+// more leagues, a row of league pills narrows the list further (the league is shared with the home screen's league chips).
 import dynamic from "next/dynamic";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { theme, type MarkerCategory } from "@/theme";
@@ -12,6 +13,7 @@ import {
   type GlobeEvent, type GlobeFile, type GlobeMarket,
 } from "@/lib/globe-data";
 import { CATEGORY_ICON } from "@/components/Home/icons";
+import { leagueName, leaguesIn } from "@/lib/leagues";
 import { ANCHOR_OVERRIDES } from "@/components/Planet/anchors";
 import { MOBILE_BREAKPOINT, type SheetStop } from "@/components/Planet/layout";
 import Skeleton from "@/components/Skeleton";
@@ -64,6 +66,8 @@ function CountryPanel({
   code,
   filter,
   onFilter,
+  league,
+  onLeague,
   wallet,
   order,
   canTrade,
@@ -78,6 +82,9 @@ function CountryPanel({
   code: string;
   filter: MarkerCategory | null;
   onFilter: (f: MarkerCategory | null) => void;
+  /** A sports league narrowing the list; null: all of them. */
+  league: string | null;
+  onLeague: (league: string | null) => void;
   wallet: WalletState;
   order: OrderControl;
   canTrade: boolean;
@@ -94,28 +101,31 @@ function CountryPanel({
   const country = data.countries.find((c) => c.code === code)!;
   const [showAll, setShowAll] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const view = useRef(filter);
+  const view = useRef(`${filter} ${league}`);
   useEffect(() => {
-    if (view.current === filter) return; // only when it changes: a tapped outcome may be open already
-    view.current = filter;
+    if (view.current === `${filter} ${league}`) return; // only when it changes: a tapped outcome may be open already
+    view.current = `${filter} ${league}`;
     setShowAll(false);
     setExpanded(null);
-  }, [filter]);
+  }, [filter, league]);
 
   const [trade, setTrade] = useState<Trade | null>(startTrade);
   const [back, setBack] = useState(false); // from a trade
   const closeTrade = useCallback(() => { setBack(true); setTrade(null); }, []);
-  const live = useLivePrices(code, filter, trade?.event.eventId ?? null, expanded);
+  const live = useLivePrices(code, filter, trade?.event.eventId ?? null, expanded, league);
 
-  const stats = countryStats(data, code, filter);
-  const needFile = showAll || filter !== null;
+  const stats = countryStats(data, code, filter, league);
+  const needFile = showAll || filter !== null || league !== null;
+  // League pills: with sports events in two or more named leagues, while all categories or Sports are showing.
+  const leagues = useMemo(() => leaguesIn(country.byLeague), [country]);
+  const pills = leagues.length >= 2 && (filter === null || filter === "sports");
   const { file, error } = useCountryFile(code, needFile, data.pulledAt);
 
   // All events in the current view. Until the country's file has loaded, the first of them: the top events start the same list.
   const events: GlobeEvent[] = useMemo(() => {
     const all = needFile && file ? file.events : country.topEvents;
-    return filter ? all.filter((e) => toMarkerCategory(e.category) === filter) : all;
-  }, [filter, needFile, file, country]);
+    return all.filter((e) => (!filter || toMarkerCategory(e.category) === filter) && (!league || e.league === league));
+  }, [filter, league, needFile, file, country]);
   const loading = needFile && !file && !error;
   // Expand the tapped outcome's market once its list is here; outside the top markets it is under "See all".
   const focused = useRef<Focus | null>(null);
@@ -154,7 +164,7 @@ function CountryPanel({
   // The oldest fetch time among the prices on show, so the line never claims more than is true.
   const pricesAt = rows.length ? rows.reduce((min, e) => (e.fetchedAt < min ? e.fetchedAt : min), rows[0].fetchedAt) : data.pulledAt;
   const updated = new Date(pricesAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-  const catLabel = filter ? CATEGORY_NAME[filter].toLowerCase() : null;
+  const catLabel = (league && leagueName(league)) || (filter ? CATEGORY_NAME[filter].toLowerCase() : null);
   const s = theme.surface;
 
   // The market being traded, at its newest price. Closed only when the full list of open outcomes no longer has it.
@@ -203,6 +213,29 @@ function CountryPanel({
         />
       </div>}
 
+      {/* League pills: All, then this country's leagues by 24h volume. */}
+      {pills && rowsIn > 0 && (
+        <div data-testid="league-pills" role="group" aria-label="Leagues" className="-mx-1 flex flex-none overflow-x-auto px-1 [scrollbar-width:none]" style={{ gap: 6 }}>
+          {[{ code: null, name: "All", events: null }, ...leagues].map((l) => {
+            const on = league === l.code;
+            return (
+              <button
+                key={l.code ?? "all"}
+                type="button"
+                data-testid={`league-pill-${l.code ?? "all"}`}
+                aria-pressed={on}
+                onClick={() => onLeague(l.code)}
+                className="squish flex h-11 flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 sm:h-8"
+                style={{ background: on ? s.navyButton : s.softButton, color: on ? theme.text.onDark : theme.text.ink, font: `600 13px ${FIGTREE}` }}
+              >
+                {l.name}
+                {l.events !== null && <span className="tabular-nums" style={{ color: on ? theme.text.onDarkQuiet : theme.text.inkQuiet }}>{formatCount(l.events)}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* List */}
       {rowsIn === 0 ? <div className="flex-1" /> : stats.events === 0 ? (
         <div data-testid="panel-empty" className="fade-in flex flex-1 flex-col items-center justify-center gap-3 py-6 text-center">
@@ -250,6 +283,7 @@ function CountryPanel({
                 spotlight={focus?.eventId === e.eventId ? focus.marketId : null}
                 onToggle={toggle}
                 onBuy={buy}
+                showLeague={!league}
               />
             ))}
             {Array.from({ length: coming }, (_, i) => <Skeleton key={i} className="h-[68px] flex-none rounded-[18px]" />)}

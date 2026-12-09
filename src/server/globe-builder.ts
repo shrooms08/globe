@@ -137,6 +137,7 @@ export function openMarkets(ev: any): GlobeMarket[] {
 export type GEvent = {
   eventId: string; title: string; category: string; volume24hUsd: number; closeTime: string | null;
   markets: GlobeMarket[]; countries: string[]; recategorised: string;
+  league?: string; // sports and esports: Jupiter's subcategory
   fetchedAt: string; // when these prices were fetched from Jupiter (ISO)
   // For "What moved" only (src/server/movers.ts); never published.
   loose: Set<string>; // outcomes whose buy and sell price are too far apart for the price to mean much
@@ -145,6 +146,7 @@ export type GEvent = {
 /** Event shape shared by globe.json topEvents (3 markets, the leader first) and countries/<CODE>.json (all open markets). */
 export const eventOut = (e: GEvent, marketLimit?: number): GlobeEvent => ({
   eventId: e.eventId,
+  ...(e.league && { league: e.league }),
   title: e.title,
   category: e.category,
   volume24hUsd: round2(e.volume24hUsd),
@@ -166,8 +168,11 @@ export function toGlobeEvent(ev: any, fetchedAt: string): GEvent | null {
   const title = ev.metadata?.title ?? "";
   const secondary = league ? league[1] ?? null : secondaryFromTitle(title, primary);
   const { category, recategorised } = categoryOf(ev, title);
+  const sub = String(ev.subcategory ?? "").toLowerCase();
+  const leagueCode = (category === "sports" || category === "esports") && /^[a-z0-9-]{1,24}$/.test(sub) ? sub : undefined;
   return {
     eventId: ev.eventId,
+    ...(leagueCode && { league: leagueCode }),
     title,
     category,
     volume24hUsd: vol,
@@ -178,6 +183,19 @@ export function toGlobeEvent(ev: any, fetchedAt: string): GEvent | null {
     fetchedAt,
     loose: new Set((ev.markets ?? []).filter((m: any) => !(m.pricing?.buyYesPriceUsd - (m.pricing?.sellYesPriceUsd ?? 0) <= MAX_GAP)).map((m: any) => m.marketId)),
   };
+}
+
+/** Sports events by league code, the busiest first. Each event once. */
+function leagueTotals(events: GEvent[]): Record<string, { events: number; volume24hUsd: number }> {
+  const by = new Map<string, { events: number; volume24hUsd: number }>();
+  for (const e of events) {
+    if (e.category !== "sports" || !e.league) continue;
+    const b = by.get(e.league) ?? { events: 0, volume24hUsd: 0 };
+    b.events++;
+    b.volume24hUsd += e.volume24hUsd;
+    by.set(e.league, b);
+  }
+  return Object.fromEntries([...by].sort((a, b) => b[1].volume24hUsd - a[1].volume24hUsd || a[0].localeCompare(b[0])).map(([k, v]) => [k, { events: v.events, volume24hUsd: round2(v.volume24hUsd) }]));
 }
 
 export type Snapshot = { globe: GlobeFile; countries: Record<string, CountryFile>; missingCentre: string[] };
@@ -204,6 +222,7 @@ export function buildSnapshot(selected: GEvent[], pulledAt: string): Snapshot {
       b.volume24hUsd += e.volume24hUsd;
     }
     for (const b of Object.values(byCategory)) b.volume24hUsd = round2(b.volume24hUsd);
+    const byLeague = leagueTotals(evs);
     const volume = evs.reduce((n, e) => n + e.volume24hUsd, 0);
     const sorted = [...evs].sort(byVolume);
     return {
@@ -218,6 +237,7 @@ export function buildSnapshot(selected: GEvent[], pulledAt: string): Snapshot {
         activeEvents: evs.length,
         volume24hUsd: round2(volume),
         byCategory: Object.fromEntries(Object.entries(byCategory).sort((a, b) => b[1].volume24hUsd - a[1].volume24hUsd || a[0].localeCompare(b[0]))),
+        ...(Object.keys(byLeague).length && { byLeague }),
         topEvents: sorted.slice(0, TOP_EVENTS).map((e) => eventOut(e, TOP_MARKETS)),
       } as GlobeFile["countries"][number],
     };
@@ -243,6 +263,7 @@ export function buildSnapshot(selected: GEvent[], pulledAt: string): Snapshot {
       byCategory: Object.fromEntries(
         [...totals].sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => [k, { events: v.events, volume24hUsd: round2(v.volume24hUsd) }]),
       ),
+      byLeague: leagueTotals(selected),
     },
     categories: [...new Set(selected.map((e) => e.category))].sort(),
     countries: rows.map((r) => r.country),
