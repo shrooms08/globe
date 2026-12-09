@@ -6,3 +6,6 @@ data
 next-env.d.ts
 *.tsbuildinfo
 design/
+
+# macOS folder metadata
+.DS_Store
