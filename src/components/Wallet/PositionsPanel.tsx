@@ -163,7 +163,12 @@ export default function PositionsPanel({ source, fills, on, at, nameOf, onOpen, 
             <button type="button" onClick={reload} className={button} style={{ background: s.softButton }}>Try again</button>
           </div>
         )}
-        {reply && t?.count === 0 && <p data-testid="world-empty" className="py-2 text-base font-semibold">No positions yet. Pick a country to start.</p>}
+        {reply && t?.count === 0 && (
+          <div data-testid="world-empty" className="flex flex-col items-start gap-3 py-2">
+            <p className="text-base font-semibold">No positions yet. Pick a country to start.</p>
+            <button type="button" data-testid="world-explore" onClick={onClose} className={`squish ${button}`} style={{ background: s.softButton }}>Explore the planet</button>
+          </div>
+        )}
         {groups.map((g) => (
           <section key={g.code || "elsewhere"} ref={(el) => { if (el) groupEls.current.set(g.code, el); else groupEls.current.delete(g.code); }} data-testid="world-group" data-code={g.code} aria-label={g.name} className="flex flex-none flex-col gap-2.5">
             <h3 className="flex items-center gap-2.5">

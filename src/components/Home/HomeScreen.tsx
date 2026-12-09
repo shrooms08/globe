@@ -4,11 +4,11 @@
 // ("02 Country open"): wordmark, live counter, hint line and category chips on Home; the country panel,
 // a "Whole world" button and the chips while a country is open. Connect wallet sits top right (left of the panel).
 import dynamic from "next/dynamic";
-import { useCallback, useDeferredValue, useEffect, useMemo, useState, type ComponentType } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import Planet from "@/components/Planet";
 import CountryPanel, { type Focus, type Trade } from "@/components/Country/CountryPanel";
 import SidePanel from "@/components/Country/SidePanel";
-import { PANEL_SPACE_PX, type Pin, type SheetStop } from "@/components/Planet/layout";
+import { MOBILE_BREAKPOINT, PANEL_SPACE_PX, type Pin, type SheetStop } from "@/components/Planet/layout";
 import { theme, type MarkerCategory } from "@/theme";
 import { toMarkerCategory, totalsFor, type GlobeFile, type Mover } from "@/lib/globe-data";
 import { countryTitle, HOME_TITLE } from "@/lib/share";
@@ -26,6 +26,7 @@ import Hint from "./Hint";
 import { useAddress } from "./useAddress";
 import { useGlobeData } from "./useGlobeData";
 import { useLinger } from "./useLinger";
+import { useMineTotals } from "./useMineTotals";
 import { useRipples } from "./useRipples";
 import { useWhereAmI } from "./useWhereAmI";
 import { useWide } from "./useWide";
@@ -53,6 +54,7 @@ const regionName = (code: string) => { try { return regionNames?.of(code) ?? cod
 export type CountryLink = { code: string; eventId: string | null };
 const LINK_AFTER_MS = 1500; // the land has risen
 const NOTE_MS = 8000;
+const SEE_FLIGHT_MS = 1200; // phones: the sheet stays lowered this long, for the planet's flight to a position's country
 
 const HINT_KEY = "globe-hint-gone";
 const PANEL_LEAVES_MS = 360;
@@ -155,6 +157,8 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
   const onPin = useCallback((code: string) => { setWorldAt({ code }); showPositions(null); }, [showPositions]);
   const openAt = useCallback((p: WorldPosition) => showPositions({ marketId: p.marketId, side: p.side }), [showPositions]);
   const nameOf = useCallback((code: string) => data.countries.find((c) => c.code === code)?.name ?? regionName(code), [data]);
+  const flight = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(flight.current), []);
   /**
    * A tapped position: fly to its country, and open its market if it is still live.
    * "closed" only when we know: it has a result, or the country's current markets were read and it isn't among them.
@@ -168,6 +172,20 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
       const f = await fetch(`/api/countries/${c.code}`).then((r) => (r.ok ? r.json() : null), () => null);
       if (Array.isArray(f?.events)) found = f.events.some((e: { eventId: string }) => e.eventId === p.eventId) ? "opened" : "closed";
     }
+    if (found === "opened" && window.innerWidth < MOBILE_BREAKPOINT && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      // Phones: the sheet lowers so the flight shows, then the country opens with the market, as on wide screens.
+      setFocus(null);
+      setSheet("peek");
+      setSelected(c.code);
+      clearTimeout(flight.current);
+      flight.current = setTimeout(() => {
+        if (now.current.selected !== c.code || !now.current.positions) return; // they went somewhere else meanwhile
+        closePositions();
+        setSheet("full");
+        setFocus({ eventId: p.eventId!, marketId: p.marketId });
+      }, SEE_FLIGHT_MS);
+      return found;
+    }
     if (found === "opened") {
       closePositions();
       setSheet("full");
@@ -176,6 +194,8 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
     setSelected(c.code);
     return found;
   }, [data, closePositions]);
+  const now = useRef({ selected, positions });
+  useEffect(() => { now.current = { selected, positions }; });
   const goHome = useCallback(() => select(null), [select]);
   const pick = useCallback((code: string | null) => { setSheet("peek"); select(code); }, [select]);
   // A country link: the planet comes in as usual, then flies there, unless the visitor has already gone somewhere.
@@ -210,11 +230,9 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
     for (const [cat, v] of Object.entries(data.totals.byCategory)) c[toMarkerCategory(cat)] += v.events;
     return c;
   }, [data]);
-  const totals = useMemo(() => {
-    if (!mineOn) return totalsFor(data, filter);
-    const cs = data.countries.filter((c) => mineCodes.includes(c.code) && c.activeEvents > 0);
-    return { events: cs.reduce((n, c) => n + c.activeEvents, 0), volume24hUsd: cs.reduce((n, c) => n + c.volume24hUsd, 0), countries: cs.length };
-  }, [data, filter, mineOn, mineCodes]);
+  const mineTotals = useMineTotals(data, mineOn ? mineCodes : null);
+  const allTotals = useMemo(() => totalsFor(data, filter), [data, filter]);
+  const totals = mineTotals ?? allTotals;
   // A country that has no events left in newer data closes by itself.
   const open = selected !== null && data.countries.some((c) => c.code === selected);
   useEffect(() => { if (selected && !open) goHome(); }, [selected, open, goHome]);
