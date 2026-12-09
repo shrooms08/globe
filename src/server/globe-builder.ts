@@ -10,7 +10,7 @@ import type { CountryFile, GlobeEvent, GlobeFile, GlobeMarket } from "../lib/glo
 import { leaderFirst } from "../lib/outcomes.ts";
 import { COUNTRY_CENTRES } from "./country-centres.ts";
 import { isUnclear, isWinner, outcomeLabel } from "./outcome-label.ts";
-import { findPlaces, isMultiLegJupiter, jupiterTagInput, tagEvent, tokenize } from "./tagging.ts";
+import { findPlaces, isMultiLegJupiter, jupiterTagInput, leagueCountries, tagEvent, tokenize } from "./tagging.ts";
 
 const TOP_EVENTS = 8;
 const TOP_MARKETS = 3;
@@ -159,10 +159,12 @@ const byVolume = (a: GEvent, b: GEvent) => b.volume24hUsd - a.volume24hUsd || a.
 export function toGlobeEvent(ev: any, fetchedAt: string): GEvent | null {
   const vol = microToUsd(ev.volume24hr);
   if (!(vol > 0) || isMultiLegJupiter(ev)) return null;
-  const primary = tagEvent(jupiterTagInput(ev)).country;
+  const tagged = tagEvent(jupiterTagInput(ev)).country;
+  const league = tagged === "NONE" ? leagueCountries(ev) : null; // a national league game the words didn't place
+  const primary = league?.[0] ?? tagged;
   if (primary === "NONE") return null;
   const title = ev.metadata?.title ?? "";
-  const secondary = secondaryFromTitle(title, primary);
+  const secondary = league ? league[1] ?? null : secondaryFromTitle(title, primary);
   const { category, recategorised } = categoryOf(ev, title);
   return {
     eventId: ev.eventId,

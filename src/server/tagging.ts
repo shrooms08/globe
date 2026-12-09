@@ -132,6 +132,97 @@ export function tagEvent(input: TagInput) {
   return { country: code, matchedOn: support.get(code)!.join("; ") };
 }
 
+// ---------- national leagues ----------
+// Used only when the tagger above finds no country. A game in a league played inside one country belongs to that
+// country. The league is read from Jupiter's sports subcategory, never from words in the title: names such as
+// "Serie A" exist in more than one country. Continental and international competitions (Champions League, Europa
+// League, Libertadores, World Cup, EuroLeague and the like) are not listed, nor are leagues whose teams come from
+// more than one country with no clear home (KHL, A-League, URC, ABA), so they stay untagged.
+const LEAGUES: Record<string, string> = Object.fromEntries(
+  Object.entries({
+    US: "nba nfl nhl mlb mls wnba ahl cbb cwbb cfb",
+    GB: "epl elc el1 el2 enl nln nls efa scop nirl1 ruprem",
+    ES: "lal es2 cdr bkligend bkes2",
+    IT: "sea itsb serc itc bkseriea bkit2 vbsuperlega",
+    DE: "bun bl2 bl3 dfb bkbbl dehl hbbundesliga vbbundesliga",
+    FR: "fl1 fr2 bkfr1 bkfr2 hblnh vbliguea rutopft",
+    NL: "ere ned2 nlc",
+    PT: "por pt2",
+    BR: "bra brco bknbb vbsuperliga",
+    MX: "mex",
+    SA: "spl",
+    AR: "arg argpn argcopa bkarg bkligarg",
+    AT: "aut bkaut",
+    BE: "bel1 bel2",
+    BG: "bul bkbul",
+    BO: "bol1",
+    BY: "blr1",
+    CH: "sui snhl",
+    CL: "chi1 chl2",
+    CN: "bkcba",
+    CO: "col1 col2",
+    CR: "fpd",
+    CZ: "cze1 cehl bkcze",
+    DK: "den bkden hbhandbold",
+    EC: "ecu1",
+    EE: "est1 bkest",
+    EG: "egy1",
+    FI: "liiga bkfin",
+    GR: "gre1 bkgr1 bkgr2",
+    GT: "gtm",
+    HR: "hr1 bkcro",
+    HU: "hun bkhun",
+    ID: "idn1",
+    IL: "isr bkisrsl",
+    IN: "isp",
+    JP: "jap ja2 bkjpn",
+    KR: "kor kor2 bkkbl vbvleague",
+    LT: "bklkl",
+    LV: "lva1",
+    MA: "mar1",
+    MK: "bkmkd",
+    NO: "nor nor2 bknor hbeliteserien",
+    PE: "per1",
+    PL: "pol bkplk vbplusliga",
+    PY: "par1",
+    QA: "qat1",
+    RO: "rou1",
+    RS: "srb",
+    RU: "rus",
+    SE: "shl swe swe2",
+    SI: "slo bksvn",
+    SK: "svk1",
+    TR: "tur tur2 bkbsl",
+    UA: "ukr1 bkukr",
+    UY: "uru1",
+    UZ: "uzb1",
+    VE: "ven1",
+    ZA: "saf1",
+    AE: "uae1",
+    AZ: "aze1",
+  }).flatMap(([code, subs]) => subs.split(" ").map((sub) => [sub, code])),
+);
+
+// North American leagues with Canadian teams: also Canada when the title names one of them. Read only for games in
+// that league, so a word such as "Jets" or "Senators" can never place anything else.
+const CANADIAN_TEAMS: Record<string, RegExp> = {
+  nba: /\bRaptors\b/,
+  wnba: /\bToronto Tempo\b/,
+  nhl: /\b(Canadiens|Maple Leafs|Senators|Oilers|Flames|Canucks|Jets)\b/,
+  mlb: /\bBlue Jays\b/,
+  mls: /\b(Toronto FC|CF Montreal|Whitecaps)\b/,
+  ahl: /\b(Laval Rocket|Toronto Marlies|Belleville Senators|Manitoba Moose|Abbotsford Canucks|Calgary Wranglers)\b/,
+};
+
+/** The country (and perhaps Canada as well) of a sports event's national league, or null. */
+export function leagueCountries(ev: any): string[] | null {
+  if (String(ev.category ?? "").toLowerCase() !== "sports") return null;
+  const sub = String(ev.subcategory ?? "").toLowerCase();
+  const code = Object.hasOwn(LEAGUES, sub) ? LEAGUES[sub] : null;
+  if (!code) return null;
+  return CANADIAN_TEAMS[sub]?.test(normalize(ev.metadata?.title ?? "")) ? [code, "CA"] : [code];
+}
+
 // Same rules mapped onto Jupiter fields (eventId/series in place of Kalshi tickers).
 export function isMultiLegJupiter(ev: any): string | null {
   if (/COMBO/i.test(ev.eventId) || /COMBO/i.test(ev.metadata?.series ?? "")) return "id/series contains COMBO";
