@@ -161,9 +161,10 @@ const byVolume = (a: GEvent, b: GEvent) => b.volume24hUsd - a.volume24hUsd || a.
 export function toGlobeEvent(ev: any, fetchedAt: string): GEvent | null {
   const vol = microToUsd(ev.volume24hr);
   if (!(vol > 0) || isMultiLegJupiter(ev)) return null;
-  const tagged = tagEvent(jupiterTagInput(ev)).country;
-  const league = tagged === "NONE" ? leagueCountries(ev) : null; // a national league game the words didn't place
-  const primary = league?.[0] ?? tagged;
+  // A sports event in a national league belongs to that league's country (and Canada for its Canadian teams), whatever
+  // the words say: a club called "US Cremonese" is not in the United States. Everything else is tagged from its words.
+  const league = leagueCountries(ev);
+  const primary = league?.[0] ?? tagEvent(jupiterTagInput(ev)).country;
   if (primary === "NONE") return null;
   const title = ev.metadata?.title ?? "";
   const secondary = league ? league[1] ?? null : secondaryFromTitle(title, primary);

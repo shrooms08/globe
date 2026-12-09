@@ -133,8 +133,8 @@ export function tagEvent(input: TagInput) {
 }
 
 // ---------- national leagues ----------
-// Used only when the tagger above finds no country. A game in a league played inside one country belongs to that
-// country. The league is read from Jupiter's sports subcategory, never from words in the title: names such as
+// A sports event in a league played inside one country belongs to that country, before and instead of the tagger
+// above (see toGlobeEvent in globe-builder.ts). The league is read from Jupiter's sports subcategory, never from words in the title: names such as
 // "Serie A" exist in more than one country. Continental and international competitions (Champions League, Europa
 // League, Libertadores, World Cup, EuroLeague and the like) are not listed, nor are leagues whose teams come from
 // more than one country with no clear home (KHL, A-League, URC, ABA), so they stay untagged.
