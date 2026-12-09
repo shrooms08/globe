@@ -8,7 +8,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useState, type Compo
 import Planet from "@/components/Planet";
 import CountryPanel, { type Focus, type Trade } from "@/components/Country/CountryPanel";
 import SidePanel from "@/components/Country/SidePanel";
-import { PANEL_SPACE_PX, type SheetStop } from "@/components/Planet/layout";
+import { PANEL_SPACE_PX, type Pin, type SheetStop } from "@/components/Planet/layout";
 import { theme, type MarkerCategory } from "@/theme";
 import { toMarkerCategory, totalsFor, type GlobeFile, type Mover } from "@/lib/globe-data";
 import { countryTitle, HOME_TITLE } from "@/lib/share";
@@ -16,6 +16,8 @@ import WalletButton from "@/components/Wallet/WalletButton";
 import { usePositions } from "@/components/Wallet/usePositions";
 import { useWallet, type WalletState } from "@/components/Wallet/useWallet";
 import type { WorldPosition } from "@/lib/positions";
+import { HoldingsProvider } from "@/components/Wallet/Holdings";
+import type { Opened } from "@/components/Wallet/PositionsPanel";
 import { useFillMoment } from "@/components/Trade/useFillMoment";
 import { orderName, STEP_TEXT, useOrder, type OrderControl } from "@/components/Trade/useOrder";
 import Counter from "./Counter";
@@ -106,7 +108,10 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
   const { fills } = order;
   const { reload, positions, showPositions, closePositions } = realWallet;
   useEffect(() => { if (fills) reload(); }, [fills, reload]);
-  const [filter, setFilter] = useState<MarkerCategory | null>(null);
+  const [filter, setFilterOnly] = useState<MarkerCategory | null>(null);
+  const [mine, setMine] = useState(false); // only the countries where the wallet holds positions
+  const setFilter = useCallback((f: MarkerCategory | null) => { setMine(false); setFilterOnly(f); }, []);
+  const toggleMine = useCallback(() => { setFilterOnly(null); setMine((m) => !m); }, []);
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<Focus | null>(null); // the market to show opened in the panel
   const where = useWhereAmI();
@@ -131,20 +136,45 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
   const worldSource = demoWorld ? demoWorld.source : realWallet.address ? `/api/positions/${realWallet.address}` : null;
   const world = usePositions(worldSource, order.fills);
   const worldCount = world.reply?.totals.count ?? 0;
+  const [worldAt, setWorldAt] = useState<{ code: string } | null>(null); // the country Your world scrolls to
+  // One pin per country with positions: green if its total is up, red if down, a star if any of them won.
+  const pins = useMemo<Pin[]>(() => {
+    const reply = world.reply;
+    if (!reply) return [];
+    const by = new Map<string, WorldPosition[]>();
+    for (const p of reply.positions) for (const code of p.countries) by.set(code, [...(by.get(code) ?? []), p]);
+    return [...by].flatMap(([code, ps]) => {
+      const at = data.countries.find((c) => c.code === code) ?? reply.places[code];
+      if (!at) return [];
+      const pnl = ps.reduce((n, p) => n + (p.pnlUsd ?? 0), 0);
+      return [{ code, lat: at.lat, lng: at.lng, count: ps.length, mark: ps.some((p) => p.status === "won") ? "won" : pnl < 0 ? "down" : "up" } as Pin];
+    });
+  }, [world.reply, data]);
+  const mineCodes = useMemo(() => (pins.length ? pins.map((p) => p.code) : null), [pins]);
+  const mineOn = mine && mineCodes !== null;
+  const onPin = useCallback((code: string) => { setWorldAt({ code }); showPositions(null); }, [showPositions]);
+  const openAt = useCallback((p: WorldPosition) => showPositions({ marketId: p.marketId, side: p.side }), [showPositions]);
   const nameOf = useCallback((code: string) => data.countries.find((c) => c.code === code)?.name ?? regionName(code), [data]);
-  /** A tapped position: fly to its country, and open its market if it is still live. False when it isn't. */
-  const openPosition = useCallback(async (p: WorldPosition, code: string | null) => {
+  /**
+   * A tapped position: fly to its country, and open its market if it is still live.
+   * "closed" only when we know: it has a result, or the country's current markets were read and it isn't among them.
+   * "unknown" when they couldn't be read: the planet flies there and nothing more is said.
+   */
+  const openPosition = useCallback(async (p: WorldPosition, code: string | null): Promise<Opened> => {
     const c = code ? data.countries.find((x) => x.code === code && x.activeEvents > 0) : undefined;
-    if (!c) return false;
-    const live = p.status === "open" && !!p.eventId && (c.topEvents.some((e) => e.eventId === p.eventId) ||
-      (await fetch(`/api/countries/${c.code}`).then((r) => (r.ok ? r.json() : null), () => null).then((f) => !!f?.events?.some((e: { eventId: string }) => e.eventId === p.eventId))));
-    if (live) {
+    if (!c) return p.status === "open" ? "unknown" : "closed"; // no live markets there to fly to
+    let found: Opened = p.status !== "open" ? "closed" : !p.eventId ? "unknown" : c.topEvents.some((e) => e.eventId === p.eventId) ? "opened" : "unknown";
+    if (found === "unknown" && p.eventId) {
+      const f = await fetch(`/api/countries/${c.code}`).then((r) => (r.ok ? r.json() : null), () => null);
+      if (Array.isArray(f?.events)) found = f.events.some((e: { eventId: string }) => e.eventId === p.eventId) ? "opened" : "closed";
+    }
+    if (found === "opened") {
       closePositions();
       setSheet("full");
       setFocus({ eventId: p.eventId!, marketId: p.marketId });
     } else setFocus(null); // the planet still flies there; Your world stays open
     setSelected(c.code);
-    return live;
+    return found;
   }, [data, closePositions]);
   const goHome = useCallback(() => select(null), [select]);
   const pick = useCallback((code: string | null) => { setSheet("peek"); select(code); }, [select]);
@@ -180,7 +210,11 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
     for (const [cat, v] of Object.entries(data.totals.byCategory)) c[toMarkerCategory(cat)] += v.events;
     return c;
   }, [data]);
-  const totals = useMemo(() => totalsFor(data, filter), [data, filter]);
+  const totals = useMemo(() => {
+    if (!mineOn) return totalsFor(data, filter);
+    const cs = data.countries.filter((c) => mineCodes.includes(c.code) && c.activeEvents > 0);
+    return { events: cs.reduce((n, c) => n + c.activeEvents, 0), volume24hUsd: cs.reduce((n, c) => n + c.volume24hUsd, 0), countries: cs.length };
+  }, [data, filter, mineOn, mineCodes]);
   // A country that has no events left in newer data closes by itself.
   const open = selected !== null && data.countries.some((c) => c.code === selected);
   useEffect(() => { if (selected && !open) goHome(); }, [selected, open, goHome]);
@@ -197,10 +231,15 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
   const wide = useWide();
   const chipsAside = useDeferredValue(aside) && wide;
   useEffect(() => { if (positions) setSheet("full"); }, [positions]);
+  useEffect(() => { if (!positions) setWorldAt(null); }, [positions]);
   const back = open || zoomed;
 
+  const mineChip = useMemo(() => (mineCodes ? { countries: mineCodes.length, on: mineOn } : null), [mineCodes, mineOn]);
+  const quiet = positions !== null; // Your world is open: the planet steps back for the pins
+  const worldLine = useMemo(() => (quiet && world.reply?.totals.count ? { count: world.reply.totals.count, valueUsd: world.reply.totals.totalValueUsd, pnlUsd: world.reply.totals.totalPnlUsd } : null), [quiet, world.reply]);
+  const hereShown = !!here && !reconnecting && !order.state;
   const chips = (className?: string) => (
-    <Chips allCount={data.totals.activeEvents} counts={counts} filter={filter} onFilter={setFilter} className={className} />
+    <Chips allCount={data.totals.activeEvents} counts={counts} filter={filter} onFilter={setFilter} mine={mineChip} onMine={toggleMine} className={className} />
   );
 
   return (
@@ -213,11 +252,11 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
       />
 
       {flat ? (
-        <FlatWorld data={data} filter={filter} totals={totals} selected={selected} onSelect={(code) => { setSheet("half"); select(code); }} />
+        <FlatWorld data={mineOn ? { ...data, countries: data.countries.filter((c) => mineCodes.includes(c.code)) } : data} filter={filter} totals={totals} selected={selected} onSelect={(code) => { setSheet("half"); select(code); }} />
       ) : (
         <Planet
           data={data} filter={filter} selected={selected} onSelect={pick} sheet={sheet} start={link ? null : here?.code ?? null} ripples={ripples}
-          reset={reset} moment={moment} onZoomed={setZoomed} onDragged={onDragged} onUnsupported={onUnsupported} onLanded={onLanded}
+          reset={reset} moment={moment} only={mineOn ? mineCodes : null} quiet={quiet} pins={pins} onPin={onPin} onZoomed={setZoomed} onDragged={onDragged} onUnsupported={onUnsupported} onLanded={onLanded}
         />
       )}
 
@@ -228,29 +267,35 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
           <Wordmark />
         </div>
         {back && <WholeWorldButton onClick={wholeWorld} testId="whole-world-mobile" className="flex sm:hidden" />}
-        <div className={`overlay relative self-center ${aside ? "sm:invisible sm:opacity-0" : ""} ${aside && sheet === "full" ? "max-sm:invisible max-sm:opacity-0" : ""}`}>
-          <Counter totals={totals} filter={filter} />
-          {/* Wide screens only: on phones the header has no room, and Your world is in the wallet menu. */}
-          {worldCount > 0 && (
-            <button
-              type="button"
-              data-testid="world-pill"
-              onClick={() => showPositions(null)}
-              className="press enter pointer-events-auto absolute left-1/2 top-full mt-2.5 hidden h-9 -translate-x-1/2 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm sm:flex"
-              style={{ ["--edge" as string]: theme.surface.navyButtonEdge, ["--wait" as string]: "300ms", background: theme.surface.chip, border: `1.5px solid ${theme.surface.chipBorder}`, color: theme.text.onDark, fontFamily: FIGTREE, fontWeight: 600 }}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7z M12 6.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z" fill={theme.category.economics} fillRule="evenodd" /></svg>
-              Your world · {worldCount}
-            </button>
-          )}
+        {/* While only Your world is open, the counter stays and shows the wallet. On wide screens it moves to the left
+            column then (where the Your world pill was), since the wallet button has moved into the middle. */}
+        <div className={`overlay relative self-center ${open ? "sm:invisible sm:opacity-0" : worldLine ? "sm:absolute sm:left-0 sm:top-[67px]" : ""} ${aside && sheet === "full" ? "max-sm:invisible max-sm:opacity-0" : ""}`}>
+          <Counter totals={totals} filter={mineOn ? null : filter} world={worldLine} />
         </div>
         <div aria-hidden="true" className="hidden sm:block" />
       </div>
 
       {/* Where the visitor is: under the counter on mobile, under the wordmark on desktop (clear of the planet). */}
-      {here && !reconnecting && !order.state && (
+      {hereShown && here && (
         <div className="overlay" data-hidden={open || (aside && sheet === "full")}>
           <YouAreIn name={here.name} events={here.activeEvents} canTrade={where?.tradingAllowed !== false} onGo={() => pick(here.code)} />
+        </div>
+      )}
+
+      {/* Your world, wide screens only: in the left column under the lockup (and "You are in"), above What moved.
+          On phones the header has no room, and Your world is in the wallet menu. */}
+      {worldCount > 0 && (
+        <div className="overlay absolute left-9 z-[4] hidden sm:block" data-hidden={aside} style={{ top: hereShown ? 139 : 95 }}>
+          <button
+            type="button"
+            data-testid="world-pill"
+            onClick={() => showPositions(null)}
+            className="press enter pointer-events-auto flex h-9 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full px-3.5 text-sm"
+            style={{ ["--edge" as string]: theme.surface.navyButtonEdge, ["--wait" as string]: "300ms", background: theme.surface.chip, border: `1.5px solid ${theme.surface.chipBorder}`, color: theme.text.onDark, fontFamily: FIGTREE, fontWeight: 600 }}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7z M12 6.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z" fill={theme.category.economics} fillRule="evenodd" /></svg>
+            Your world · {worldCount}
+          </button>
         </div>
       )}
 
@@ -312,13 +357,15 @@ export default function HomeScreen({ initial, link, note: firstNote }: { initial
         >
           {country && (
             <div className={list ? "hidden" : "contents"}>
+              <HoldingsProvider reply={world.reply} openAt={openAt}>
               <CountryPanel
                 key={country} data={data} code={country} filter={filter} onFilter={setFilter} wallet={wallet} order={order} canTrade={where?.tradingAllowed !== false}
                 focus={focus} raised={sheet !== "peek"} startTrade={demo?.trade ?? null} onSheet={setSheet} onClose={goHome} onSelect={select}
               />
+              </HoldingsProvider>
             </div>
           )}
-          {list && <PositionsPanel source={worldSource} fills={order.fills} on={list.on} nameOf={nameOf} onOpen={openPosition} onConnect={realWallet.openPicker} onClose={closePositions} />}
+          {list && <PositionsPanel source={worldSource} fills={order.fills} on={list.on} at={worldAt} nameOf={nameOf} onOpen={openPosition} onConnect={realWallet.openPicker} onClose={closePositions} />}
         </SidePanel>
       )}
       <WarmText />

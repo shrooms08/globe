@@ -6,7 +6,7 @@ import { theme } from "@/theme";
 import { CloseButton, Scroll, View } from "@/components/Country/Views";
 import Skeleton from "@/components/Skeleton";
 import { isPlainYes } from "@/lib/outcomes";
-import type { PositionStatus, WorldPosition } from "@/lib/positions";
+import { worthOf, type PositionStatus, type WorldPosition } from "@/lib/positions";
 import { formatDollars, formatPrice } from "@/lib/trade";
 import { usePositions } from "./usePositions";
 import type { PositionKey } from "./useWallet";
@@ -20,8 +20,7 @@ const quiet = { color: theme.text.inkQuiet };
 const UP = theme.text.yes;
 const DOWN = s.buyNoOutline;
 
-/** What it is worth now: its value while open, its payout once won, nothing once lost or closed. */
-const worth = (p: WorldPosition) => (p.status === "open" ? p.valueUsd ?? 0 : p.status === "won" ? p.payoutUsd ?? p.shares : 0);
+const worth = worthOf;
 const shares = (n: number) => `${Number(n.toFixed(2))} share${n === 1 ? "" : "s"}`;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -30,7 +29,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-di
 function Change({ usd, testId }: { usd: number | null; testId?: string }) {
   if (usd === null) return null;
   const even = Math.abs(usd) < 0.005;
-  return <span data-testid={testId} className="font-bold" style={{ color: even ? theme.text.inkQuiet : usd > 0 ? UP : DOWN }}>{even ? "even" : `${usd > 0 ? "up" : "down"} ${formatDollars(Math.abs(usd))}`}</span>;
+  return <span data-testid={testId} className="whitespace-nowrap font-bold" style={{ color: even ? theme.text.inkQuiet : usd > 0 ? UP : DOWN }}>{even ? "even" : `${usd > 0 ? "up" : "down"} ${formatDollars(Math.abs(usd))}`}</span>;
 }
 
 /** A button when tapping goes somewhere, otherwise just the content. */
@@ -76,15 +75,20 @@ function Row({ p, shown, gone, onOpen, innerRef }: { p: WorldPosition; shown: bo
   );
 }
 
-export default function PositionsPanel({ source, fills, on, nameOf, onOpen, onConnect, onClose }: {
+/** What tapping a position did: opened its market, found it closed, or couldn't tell (and only flew there). */
+export type Opened = "opened" | "closed" | "unknown";
+
+export default function PositionsPanel({ source, fills, on, at, nameOf, onOpen, onConnect, onClose }: {
   /** Null: no wallet. */
   source: string | null;
   fills: number;
   /** The position to highlight, if any. */
   on: PositionKey | null;
+  /** The country to bring into view; a new object scrolls there again. */
+  at: { code: string } | null;
   nameOf: (code: string) => string;
-  /** Fly to that country, and open its market if it is still live. False: it isn't. */
-  onOpen: (p: WorldPosition, code: string | null) => Promise<boolean>;
+  /** Fly to that country, and open its market if it is still live. */
+  onOpen: (p: WorldPosition, code: string | null) => Promise<Opened>;
   onConnect: () => void;
   onClose: () => void;
 }) {
@@ -115,8 +119,13 @@ export default function PositionsPanel({ source, fills, on, nameOf, onOpen, onCo
 
   const t = reply?.totals;
   const open = async (p: WorldPosition, code: string) => {
-    if (!(await onOpen(p, code))) setGone((g) => new Set(g).add(p.id));
+    if ((await onOpen(p, code)) === "closed") setGone((g) => new Set(g).add(p.id));
   };
+  // A pin was tapped: that country's group comes to the top.
+  const groupEls = useRef(new Map<string, HTMLElement>());
+  useEffect(() => {
+    if (at && groups.length) groupEls.current.get(at.code)?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [at, groups.length]);
   const button = "squish flex h-11 cursor-pointer items-center justify-center rounded-full px-5 text-[15px] font-bold";
   return (
     <View from="right" testId="positions" onEscape={onClose}>
@@ -125,7 +134,9 @@ export default function PositionsPanel({ source, fills, on, nameOf, onOpen, onCo
           <h2 className="text-[28px] sm:text-[32px]" style={{ fontFamily: GABARITO, fontWeight: 800, lineHeight: 1, letterSpacing: "-0.01em" }}>Your world</h2>
           {t && t.count > 0 && (
             <p data-testid="world-summary" className="mt-2 text-sm font-semibold tabular-nums" style={{ ...quiet, lineHeight: 1.4 }}>
-              {plural(t.count, "position")}{t.countryCount ? ` in ${t.countryCount} ${t.countryCount === 1 ? "country" : "countries"}` : ""} · worth {formatDollars(t.totalValueUsd)} · <Change usd={t.totalPnlUsd} />
+              {/* Worth and the change stay together: if the line is too long they move to the next line as one. */}
+              <span>{plural(t.count, "position")}{t.countryCount ? ` in ${t.countryCount} ${t.countryCount === 1 ? "country" : "countries"}` : ""} · </span>
+              <span className="inline-block whitespace-nowrap">worth {formatDollars(t.totalValueUsd)} · <Change usd={t.totalPnlUsd} /></span>
             </p>
           )}
         </div>
@@ -154,7 +165,7 @@ export default function PositionsPanel({ source, fills, on, nameOf, onOpen, onCo
         )}
         {reply && t?.count === 0 && <p data-testid="world-empty" className="py-2 text-base font-semibold">No positions yet. Pick a country to start.</p>}
         {groups.map((g) => (
-          <section key={g.code || "elsewhere"} data-testid="world-group" aria-label={g.name} className="flex flex-none flex-col gap-2.5">
+          <section key={g.code || "elsewhere"} ref={(el) => { if (el) groupEls.current.set(g.code, el); else groupEls.current.delete(g.code); }} data-testid="world-group" data-code={g.code} aria-label={g.name} className="flex flex-none flex-col gap-2.5">
             <h3 className="flex items-center gap-2.5">
               {g.code ? (
                 <span className="grid h-7 min-w-9 place-items-center rounded-lg px-1.5" style={{ background: s.navyButton, color: theme.text.onDark, font: `800 12px ${GABARITO}` }}>{g.code}</span>

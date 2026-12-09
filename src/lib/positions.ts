@@ -24,4 +24,9 @@ export type PositionsReply = {
   truncated: boolean;
   /** When the server read them from Jupiter (it keeps them for a minute). */
   readAt: string;
+  /** Name and centre of every country above, also those with no live markets now, so they can be placed on the planet. */
+  places: Record<string, { name: string; lat: number; lng: number }>;
 };
+
+/** What it is worth now: its value while open, its payout once won, nothing once lost or closed. */
+export const worthOf = (p: WorldPosition) => (p.status === "open" ? p.valueUsd ?? 0 : p.status === "won" ? p.payoutUsd ?? p.shares : 0);

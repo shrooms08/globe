@@ -2,6 +2,7 @@
 // an error. Development only: 404 in production. They go through the same shaping as real ones; only their countries are given here.
 import { NO_STORE } from "@/server/order-request";
 import { shapePositions } from "@/server/positions";
+import { getData } from "@/server/store";
 
 export const dynamic = "force-dynamic";
 
@@ -24,9 +25,24 @@ const DEMO = [
 ];
 const COUNTRIES = new Map([["DEMO-E1", ["FR"]], ["DEMO-E2", ["FR"]], ["DEMO-E3", ["IL"]], ["DEMO-E4", ["US"]], ["DEMO-E5", ["BR"]], ["DEMO-E6", []]]);
 
+/** The first two open positions use France's two busiest live markets, and the third Israel's, so tapping them opens real ones. */
+async function withLiveMarkets(list: any[]) {
+  const { globe } = await getData();
+  const top = (code: string, i: number) => globe.countries.find((c) => c.code === code)?.topEvents[i];
+  const real = [top("FR", 0), top("FR", 1), top("IL", 0)];
+  return list.map((p, i) => {
+    const e = real[i];
+    const m = e?.markets[0];
+    if (!e || !m) return p;
+    return { ...p, eventId: e.eventId, marketId: m.marketId, eventMetadata: { ...p.eventMetadata, eventId: e.eventId, title: e.title }, marketMetadata: { ...p.marketMetadata, eventId: e.eventId, title: m.title } };
+  });
+}
+
 export async function GET(request: Request) {
   if (process.env.NODE_ENV === "production") return Response.json({ error: "Not found" }, { status: 404 });
   const state = new URL(request.url).searchParams.get("state");
   if (state === "fail") return Response.json({ error: "Positions unavailable" }, { status: 503, headers: NO_STORE });
-  return Response.json(await shapePositions(state === "empty" ? [] : DEMO, false, COUNTRIES), { headers: NO_STORE });
+  const list = state === "empty" ? [] : await withLiveMarkets(DEMO);
+  const countries = new Map(list.map((p, i) => [p.eventId, COUNTRIES.get(`DEMO-E${i + 1}`) ?? []]));
+  return Response.json(await shapePositions(list, false, countries), { headers: NO_STORE });
 }

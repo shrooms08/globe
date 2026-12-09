@@ -2,6 +2,7 @@
 
 // Category chips (01 Home / 01m Home mobile, bottom): All, Politics, Sports, Weather, Economics, Culture, More.
 // "More" opens Esports and Other. Each chip shows its event count. Selecting a chip filters the planet.
+// With a wallet that holds positions, "Mine" after All shows only the countries where it holds them.
 import { memo, useEffect, useRef, useState } from "react";
 import { theme, type MarkerCategory } from "@/theme";
 import { CATEGORY_NAME, formatCount } from "@/lib/globe-data";
@@ -10,6 +11,7 @@ import { CATEGORY_ICON, MORE_ICON } from "./icons";
 const FIGTREE = "var(--font-figtree), sans-serif";
 const MAIN: MarkerCategory[] = ["politics", "sports", "weather", "economics", "culture"];
 const MORE: MarkerCategory[] = ["esports", "other"];
+const PIN_ICON = "M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7z M12 6.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z";
 
 type ChipProps = {
   label: string;
@@ -65,12 +67,17 @@ export default memo(function Chips({
   counts,
   filter,
   onFilter,
+  mine = null,
+  onMine,
   className = "w-full px-5 sm:w-auto sm:px-0",
 }: {
   allCount: number;
   counts: Record<MarkerCategory, number>;
   filter: MarkerCategory | null;
   onFilter: (f: MarkerCategory | null) => void;
+  /** The wallet's countries, and whether only they are shown. Null: no positions, no chip. */
+  mine?: { countries: number; on: boolean } | null;
+  onMine?: () => void;
   /** Width/padding of the row (it scrolls sideways when it does not fit). */
   className?: string;
 }) {
@@ -103,7 +110,7 @@ export default memo(function Chips({
   };
 
   const pick = (f: MarkerCategory | null) => {
-    onFilter(f === filter ? null : f); // tapping the selected chip again returns to All
+    onFilter(f === filter && !mine?.on ? null : f); // tapping the selected chip again returns to All
     setMoreOpen(false);
   };
   const catChip = (c: MarkerCategory, i: number) => (
@@ -114,15 +121,22 @@ export default memo(function Chips({
       label={CATEGORY_NAME[c]}
       count={formatCount(counts[c])}
       icon={{ path: CATEGORY_ICON[c], color: theme.category[c] }}
-      selected={filter === c}
+      selected={filter === c && !mine?.on}
       onClick={() => pick(c)}
     />
   );
-  const moreSelected = filter !== null && MORE.includes(filter);
+  const moreSelected = filter !== null && !mine?.on && MORE.includes(filter);
 
   return (
     <div className={`pointer-events-auto relative flex gap-2 overflow-x-auto pb-1 pt-0.5 sm:gap-2.5 [scrollbar-width:none] ${className}`}>
-      <Chip place={0} testId="chip-all" label="All" count={formatCount(allCount)} selected={filter === null} onClick={() => pick(null)} />
+      <Chip place={0} testId="chip-all" label="All" count={formatCount(allCount)} selected={filter === null && !mine?.on} onClick={() => pick(null)} />
+      {mine && (
+        <Chip
+          place={0} testId="chip-mine" label="Mine" count={formatCount(mine.countries)} selected={mine.on}
+          icon={{ path: PIN_ICON, color: theme.category.economics }}
+          onClick={() => { setMoreOpen(false); onMine?.(); }}
+        />
+      )}
       {MAIN.map(catChip)}
       <div ref={moreRef} className="relative flex-none">
         <Chip

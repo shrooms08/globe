@@ -9,6 +9,7 @@ import { formatCents, formatVolume, toMarkerCategory, type GlobeEvent, type Glob
 import { inPlay, inPlayFirst, leader, naturalOrder } from "@/lib/outcomes";
 import type { Side } from "@/lib/trade";
 import { CATEGORY_ICON } from "@/components/Home/icons";
+import { HoldTag, useHeld } from "@/components/Wallet/Holdings";
 import Roll from "@/components/Home/Roll";
 
 const GABARITO = "var(--font-gabarito), sans-serif";
@@ -86,6 +87,17 @@ function Pill({ usd }: { usd: number }) {
   );
 }
 
+/** The wallet's positions in this event, or in one outcome of it. */
+function Held({ eventId, marketId }: { eventId: string; marketId?: string }) {
+  const { held, openAt } = useHeld(eventId, marketId);
+  return <HoldTag held={held} onOpen={openAt} />;
+}
+
+function HeldRow({ eventId }: { eventId: string }) {
+  const { held, openAt } = useHeld(eventId);
+  return held.length ? <div className="flex" style={{ padding: "0 12px 12px 68px", marginTop: -4 }}><HoldTag held={held} onOpen={openAt} /></div> : null;
+}
+
 function Outcomes({ event, spotlight, onBuy }: { event: GlobeEvent; spotlight: string | null; onBuy: (market: GlobeMarket, side: Side) => void }) {
   const [all, setAll] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -113,6 +125,7 @@ function Outcomes({ event, spotlight, onBuy }: { event: GlobeEvent; spotlight: s
       {(all ? list : list.slice(0, FIRST_OUTCOMES)).map((m) => (
         <div key={m.marketId} ref={m.marketId === spotlight ? spot : undefined} data-testid="outcome" className={`flex flex-col ${m.marketId === spotlight ? "spotlight" : ""}`} style={{ ["--spot" as string]: s.info, gap: 8, borderTop: `1.5px solid ${s.hairline}`, paddingTop: 8, opacity: several && !inPlay(m) ? 0.6 : 1 }}>
           <span style={{ font: `600 13px/1.3 ${FIGTREE}`, color: theme.text.ink }}>{m.title}</span>
+          <Held eventId={event.eventId} marketId={m.marketId} />
           {m.unclear ? (
             <span data-testid="unclear" style={{ font: `500 13px ${FIGTREE}`, color: theme.text.inkQuiet }}>Not available here yet</span>
           ) : (
@@ -177,6 +190,7 @@ export default memo(function MarketRow({ event, place, expanded, spotlight, onTo
         </div>
         {lead ? <Pill key={lead.market.marketId} usd={lead.market.yesPriceUsd} /> : <span style={{ font: `600 13px ${FIGTREE}`, color: theme.text.inkQuiet }}>Closed</span>}
       </button>
+      <HeldRow eventId={event.eventId} />
       {expanded && <Outcomes event={event} spotlight={spotlight} onBuy={(market, side) => onBuy(event, market, side)} />}
     </div>
   );

@@ -10,9 +10,9 @@ import { markerCategory, toMarkerCategory, type GlobeFile } from "@/lib/globe-da
 import { ANCHOR_OVERRIDES } from "./anchors";
 import { cluster, splitsAt } from "./crowding";
 import HoverLabel from "./HoverLabel";
-import { MOBILE_BREAKPOINT, PANEL_SPACE_PX, type SheetStop } from "./layout";
+import { MOBILE_BREAKPOINT, PANEL_SPACE_PX, type Pin, type SheetStop } from "./layout";
 import { addLights, makeHalo, makeStars, planetMaterial, planetUniforms } from "./materials";
-import { makeMarker, MarkerField, markerTop, zoomScale, type Marker, type MarkerData, type MarkerView } from "./markers";
+import { ll2v, makeMarker, MarkerField, markerTop, zoomScale, type Marker, type MarkerData, type MarkerView } from "./markers";
 import { EASE, Tweens } from "./motion";
 import { loadWorld, type World } from "./world";
 import type { FillMoment } from "@/components/Trade/useFillMoment";
@@ -71,6 +71,10 @@ const SLOW_FRAMES = 60;
 const SETTLED_S = 3.5; // after the first-load sequence
 const MAX_COUNTRIES = 260;
 const BADGE_MARGIN_PX = 14; // badges this close to the side of the screen would be cut off
+const QUIET_RECEDE = 0.62; // Your world open: every tower steps back, as the others do for an open country
+const QUIET_BADGES = "0.3";
+const PIN_PX = 44; // the tap target; the pin drawn in it is smaller
+const PIN_ABOVE = 0.1; // above a marker's top, in planet radii
 
 /** Per-country marker data from /globe.json: anchor overrides, All view, and per-category views. */
 function markerDataFrom(data: GlobeFile): MarkerData[] {
@@ -113,6 +117,13 @@ export type PlanetProps = {
   reset: number;
   /** An order just filled in the open country. */
   moment: FillMoment | null;
+  /** Only these countries' markers ("Mine"); null: all of them. */
+  only: string[] | null;
+  /** Your world is open: markers step back so the pins stand out. */
+  quiet: boolean;
+  /** Where the wallet holds positions. A new list redraws them. */
+  pins: Pin[];
+  onPin: (code: string) => void;
   onZoomed: (zoomed: boolean) => void;
   /** The first time the planet is dragged. */
   onDragged: () => void;
@@ -303,9 +314,10 @@ export default function Planet(props: Inner) {
       builtFrom = d;
       appliedFilter = undefined;
     };
-    const applyFilter = (f: MarkerCategory | null) => {
+    let appliedOnly: string[] | null | undefined;
+    const applyFilter = (f: MarkerCategory | null, only: string[] | null) => {
       const first = maxVolume === 0;
-      const views = markers.map((m) => viewFor(m, f));
+      const views = markers.map((m) => (only && !only.includes(m.code) ? null : viewFor(m, f)));
       maxVolume = Math.max(0, ...views.map((v) => v?.volume24hUsd ?? 0));
       markers.forEach((m, i) => {
         // The open country stays on the planet even when it has nothing in this category.
@@ -314,6 +326,7 @@ export default function Planet(props: Inner) {
         if (first) Object.assign(m, { height: 0.035 + 0.17 * Math.sqrt(m.view.volume24hUsd / maxVolume) });
       });
       appliedFilter = f;
+      appliedOnly = only;
       clusteredAt = 0;
     };
     const foldMarkers = () => {
@@ -346,7 +359,7 @@ export default function Planet(props: Inner) {
       for (const m of [...markers].sort((a, b) => b.view.volume24hUsd - a.view.volume24hUsd)) {
         const up = m.inFilter && m.view.events > 0 && !m.folded ? 1 : 0;
         const pad = m.all.events === 0 ? 0 : up ? 1 : 0.5;
-        const recede = selectedCode && m.code !== selectedCode ? 0.62 : 1;
+        const recede = (selectedCode && m.code !== selectedCode) || quiet ? QUIET_RECEDE : 1;
         const turn = Math.min(IN_TURN, up && up !== m.aim.up ? n++ : n);
         if (still) {
           for (const [k, v] of [["column", up], ["icon", up], ["pad", pad], ["recede", recede]] as const) tw.to(m, k, v, 0);
@@ -390,6 +403,8 @@ export default function Planet(props: Inner) {
       if (badges[i]) return badges[i];
       const b = document.createElement("div");
       b.dataset.testid = "cluster-badge";
+      b.setAttribute("aria-hidden", "true");
+      if (quiet) b.style.opacity = QUIET_BADGES;
       Object.assign(b.style, {
         position: "absolute", left: "0", top: "0", height: "22px", minWidth: "22px", padding: "0 7px", boxSizing: "border-box", borderRadius: "999px",
         background: theme.surface.navyButton, border: `2px solid ${theme.surface.panel}`, color: theme.text.onDark, boxShadow: `0 2px 0 ${theme.surface.navyButtonEdge}`,
@@ -424,6 +439,62 @@ export default function Planet(props: Inner) {
         label.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, calc(-100% - 14px))`;
       }
       if (label.dataset.show !== String(!!show)) label.dataset.show = String(!!show);
+      placePins();
+    };
+
+    // ---------- pins: where the wallet holds positions, drawn over the planet like the badges ----------
+    let quiet = false;
+    let pinsFrom: Pin[] | null = null;
+    const pinEls: { pin: Pin; el: HTMLButtonElement }[] = [];
+    const pinAt = new THREE.Vector3();
+    const camLocal = new THREE.Vector3();
+    const drawPins = (pins: Pin[]) => {
+      pinsFrom = pins;
+      for (const { el } of pinEls) el.remove();
+      pinEls.length = 0;
+      const ink = theme.surface.navyButtonEdge;
+      for (const pin of pins) {
+        const el = document.createElement("button");
+        el.type = "button";
+        el.dataset.testid = "world-pin";
+        el.dataset.code = pin.code;
+        el.setAttribute("aria-label", `Your positions in ${pin.code}`);
+        Object.assign(el.style, { position: "absolute", left: "0", top: "0", width: `${PIN_PX}px`, height: `${PIN_PX}px`, padding: "0", border: "0", background: "none", cursor: "pointer", pointerEvents: "auto", display: "none", willChange: "transform" });
+        const dot = pin.mark === "won"
+          ? `<path d="M14 5.6l1.9 3.9 4.3.6-3.1 3 .7 4.2-3.8-2-3.8 2 .7-4.2-3.1-3 4.3-.6z" fill="${theme.category.economics}" stroke="${ink}" stroke-width="1.2" stroke-linejoin="round"/>`
+          : `<circle cx="14" cy="12" r="4.4" fill="${pin.mark === "up" ? theme.surface.buyYes : theme.surface.buyNo}"/>`;
+        const count = pin.count > 1 ? `<circle cx="24" cy="4" r="6" fill="${ink}" stroke="${theme.planet.markerIcon}" stroke-width="1.5"/><text x="24" y="7.2" text-anchor="middle" font-size="9" font-weight="800" font-family="var(--font-gabarito), sans-serif" fill="${theme.text.onDark}">${Math.min(pin.count, 9)}</text>` : "";
+        el.innerHTML = `<svg width="30" height="36" viewBox="-1 -1 30 36" style="position:absolute;left:7px;bottom:0;overflow:visible" aria-hidden="true"><path d="M14 33C14 33 3 21 3 12a11 11 0 0 1 22 0c0 9-11 21-11 21z" fill="${theme.planet.markerIcon}" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round"/>${dot}${count}</svg>`;
+        el.addEventListener("pointerdown", (e) => e.stopPropagation()); // tapping a pin doesn't drag the planet
+        el.addEventListener("click", () => propsRef.current.onPin(pin.code));
+        badgeBox.appendChild(el);
+        pinEls.push({ pin, el });
+      }
+    };
+    /** Above the country's marker when it stands on its own, otherwise on the country itself. Hidden on the far side. */
+    const placePins = () => {
+      if (!pinEls.length) return;
+      camLocal.copy(spin.worldToLocal(pinAt.copy(camera.position))).normalize();
+      const right = selectedCode && !mobile ? W - PANEL_SPACE_PX : W;
+      for (const { pin, el } of pinEls) {
+        const m = byCode.get(pin.code);
+        let x: number, y: number, facing: number;
+        if (m && m.inFilter && m.aim.up && !m.folded && m.column > 0.5) {
+          ({ x, y } = onScreen(m, PIN_ABOVE));
+          facing = m.facing;
+        } else {
+          pinAt.copy(ll2v(pin.lat, pin.lng)).normalize();
+          facing = pinAt.dot(camLocal);
+          pinAt.multiplyScalar(1.01);
+          spin.localToWorld(pinAt).project(camera);
+          x = ((pinAt.x + 1) / 2) * W;
+          y = ((1 - pinAt.y) / 2) * H;
+        }
+        const show = facing >= 0.2 && x > BADGE_MARGIN_PX && x < right - BADGE_MARGIN_PX;
+        const display = show ? "" : "none";
+        if (el.style.display !== display) el.style.display = display;
+        if (show) el.style.transform = `translate(${(x - PIN_PX / 2).toFixed(1)}px, ${(y - PIN_PX).toFixed(1)}px)`;
+      }
     };
 
     // ---------- gestures ----------
@@ -634,7 +705,13 @@ export default function Planet(props: Inner) {
         flyHome();
         lastAct = performance.now();
       }
-      if (markers.length && p.filter !== appliedFilter) applyFilter(p.filter);
+      if (markers.length && (p.filter !== appliedFilter || p.only !== appliedOnly)) applyFilter(p.filter, p.only);
+      if (p.quiet !== quiet) {
+        quiet = p.quiet;
+        for (const b of badges) b.style.opacity = quiet ? QUIET_BADGES : "1";
+        if (markers.length) sendMarkers();
+      }
+      if (p.pins !== pinsFrom) drawPins(p.pins);
       if (markers.length && p.start && p.start !== started) {
         // Start on the visitor's country, unless they have already moved the planet or opened something.
         started = p.start;
@@ -874,7 +951,7 @@ export default function Planet(props: Inner) {
 
   return (
     <div ref={hostRef} className="absolute inset-0 touch-none overflow-hidden">
-      <div ref={badgesRef} aria-hidden="true" className="pointer-events-none absolute inset-0 z-[1]" />
+      <div ref={badgesRef} className="pointer-events-none absolute inset-0 z-[1]" />
       <div ref={labelRef} aria-hidden="true" data-show="false" className="planet-label pointer-events-none absolute left-0 top-0 z-[2]" style={{ willChange: "transform" }}>
         {hovered && <HoverLabel {...hovered} />}
       </div>

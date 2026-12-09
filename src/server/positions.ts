@@ -2,6 +2,7 @@
 // sends anything. One Jupiter request per wallet per minute, except just after that wallet's own order ends.
 
 import type { PositionsReply, PositionStatus, WorldPosition } from "../lib/positions.ts";
+import { COUNTRY_CENTRES } from "./country-centres.ts";
 import { countriesOf, fromTitle } from "./event-countries.ts";
 import { fetchPositions } from "./jupiter.ts";
 import { findMarket } from "./order-preview.ts";
@@ -80,6 +81,9 @@ export async function shapePositions(raw: any[], hasMore: boolean, countries: Ma
     },
     truncated: hasMore,
     readAt: new Date().toISOString(),
+    places: Object.fromEntries(
+      [...new Set(positions.flatMap((p) => p.countries))].filter((c) => Object.hasOwn(COUNTRY_CENTRES, c)).map((c) => [c, { name: COUNTRY_CENTRES[c].name, lat: COUNTRY_CENTRES[c].lat, lng: COUNTRY_CENTRES[c].lng }]),
+    ),
   };
 }
 
