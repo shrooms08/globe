@@ -1,6 +1,7 @@
-// GET /api/positions/[address]: the wallet's open prediction positions.
+// GET /api/positions/[address]: the wallet's prediction positions (open, and won but not yet paid out), where each is on
+// the map, and totals.
 import { NO_STORE } from "@/server/order-request";
-import { positions } from "@/server/orders";
+import { positions } from "@/server/positions";
 import { isAddress } from "@/server/solana";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ address: string }> }) {

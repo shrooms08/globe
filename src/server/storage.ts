@@ -3,6 +3,7 @@
 import { constants } from "node:fs";
 import { access, mkdir, stat } from "node:fs/promises";
 import path from "node:path";
+import { eventCountriesStatus } from "./event-countries.ts";
 import { historyStatus, loadHistory } from "./history.ts";
 import { dataDir } from "./store.ts";
 
@@ -27,5 +28,6 @@ export async function storageStatus() {
     historyPoints: points,
     historyWindowMinutes: windowMinutes,
     lastSaveAt: saved?.mtime.toISOString() ?? null,
+    eventCountries: await eventCountriesStatus(),
   };
 }
