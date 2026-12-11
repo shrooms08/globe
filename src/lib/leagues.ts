@@ -37,7 +37,7 @@ export const LEAGUE_NAME: Record<string, string> = {
   cricshield: "Sheffield Shield", cricwbbl: "Women's Big Bash", cricilt20: "ILT20", crint: "International cricket",
   // Across many countries
   atp: "ATP", wta: "WTA", "atp-doubles": "ATP doubles", "wta-doubles": "WTA doubles", itf: "ITF", tennis: "Tennis",
-  f1: "Formula 1", pga: "PGA Tour", dpwt: "DP World Tour", boxing: "Boxing", chess: "Chess",
+  f1: "Formula 1", pga: "PGA Tour", dpwt: "DP World Tour", boxing: "Boxing", zuffa: "Boxing", chess: "Chess",
   // Esports
   cs2: "Counter-Strike", val: "Valorant", lol: "League of Legends", dota2: "Dota 2", ow: "Overwatch", codmw: "Call of Duty",
 };

@@ -1,6 +1,8 @@
 // Country tagging: dictionary matching and scoring, shared by the npm scripts and the live server.
 // (Moved unchanged from scripts/coverage.ts.)
 
+import { COUNTRY_CENTRES } from "./country-centres.ts";
+import { CURATED_PLACES } from "./curated-places.ts";
 import { buildDictionary, CASE_SENSITIVE, US_TAGS, type Entry } from "./dictionary.ts";
 
 // ---------- text matching ----------
@@ -222,6 +224,19 @@ export function leagueCountries(ev: any): string[] | null {
   if (!code) return null;
   return CANADIAN_TEAMS[sub]?.test(normalize(ev.metadata?.title ?? "")) ? [code, "CA"] : [code];
 }
+
+// ---------- curated placements ----------
+// Marquee events placed by hand (src/server/curated-places.ts), by event id only. An entry with a malformed id, an
+// unknown country code, or not one or two codes is left out.
+const CURATED = new Map(
+  CURATED_PLACES
+    .filter((p) => /^[A-Za-z0-9_.-]{1,80}$/.test(p.eventId) && p.countries.length >= 1 && p.countries.length <= 2 &&
+      new Set(p.countries).size === p.countries.length && p.countries.every((c) => Object.hasOwn(COUNTRY_CENTRES, c)))
+    .map((p) => [p.eventId, p.countries]),
+);
+
+/** The countries a curated entry gives this event, or null. Only for events the tagger left without a country. */
+export const curatedCountries = (eventId: unknown): string[] | null => (typeof eventId === "string" && CURATED.get(eventId)) || null;
 
 // Same rules mapped onto Jupiter fields (eventId/series in place of Kalshi tickers).
 export function isMultiLegJupiter(ev: any): string | null {

@@ -10,7 +10,7 @@ import type { CountryFile, GlobeEvent, GlobeFile, GlobeMarket } from "../lib/glo
 import { leaderFirst } from "../lib/outcomes.ts";
 import { COUNTRY_CENTRES } from "./country-centres.ts";
 import { isUnclear, isWinner, outcomeLabel } from "./outcome-label.ts";
-import { findPlaces, isMultiLegJupiter, jupiterTagInput, leagueCountries, tagEvent, tokenize } from "./tagging.ts";
+import { curatedCountries, findPlaces, isMultiLegJupiter, jupiterTagInput, leagueCountries, tagEvent, tokenize } from "./tagging.ts";
 
 const TOP_EVENTS = 8;
 const TOP_MARKETS = 3;
@@ -163,11 +163,15 @@ export function toGlobeEvent(ev: any, fetchedAt: string): GEvent | null {
   if (!(vol > 0) || isMultiLegJupiter(ev)) return null;
   // A sports event in a national league belongs to that league's country (and Canada for its Canadian teams), whatever
   // the words say: a club called "US Cremonese" is not in the United States. Everything else is tagged from its words.
+  // A marquee event the words can't place may be on the curated list; it never changes a country the tagger found.
   const league = leagueCountries(ev);
-  const primary = league?.[0] ?? tagEvent(jupiterTagInput(ev)).country;
-  if (primary === "NONE") return null;
+  const tagged = league ? null : tagEvent(jupiterTagInput(ev)).country;
+  const curated = tagged === "NONE" ? curatedCountries(ev.eventId) : null;
+  const fixed = league ?? curated;
+  const primary = fixed?.[0] ?? tagged;
+  if (!primary || primary === "NONE") return null;
   const title = ev.metadata?.title ?? "";
-  const secondary = league ? league[1] ?? null : secondaryFromTitle(title, primary);
+  const secondary = fixed ? fixed[1] ?? null : secondaryFromTitle(title, primary);
   const { category, recategorised } = categoryOf(ev, title);
   const sub = String(ev.subcategory ?? "").toLowerCase();
   const leagueCode = (category === "sports" || category === "esports") && /^[a-z0-9-]{1,24}$/.test(sub) ? sub : undefined;
